@@ -11,3 +11,6 @@ tests/regression/*/plot_runs/
 tests/regression/*/profile_run/
 __pycache__
 *.ex
+tests/regression/*/plt[0-9]*
+tests/regression/*/chk[0-9]*
+tests/regression/*/analytic_plt[0-9]*
