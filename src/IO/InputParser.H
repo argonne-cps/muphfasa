@@ -47,13 +47,11 @@ public:
 
     // ── Physical / unit parameters ────────────────────────────────────────
     amrex::Real reynoldsNumber() const;
-    amrex::Real machNumber()     const;
     amrex::Real refLength()      const;   // [m]
     amrex::Real refVelocity()    const;   // [m/s]
     amrex::Real refDensity()     const;   // [kg/m^3]
 
     // ── Geometry ─────────────────────────────────────────────────────────
-    std::string geometryType()   const;   // "box" | "sphere" | "stl" | …
     std::vector<amrex::Real> geometryProbLo()   const;   // [m] AMREX_SPACEDIM entries
     std::vector<amrex::Real> geometryProbHi()   const;   // [m] AMREX_SPACEDIM entries
     bool        useEB()          const;

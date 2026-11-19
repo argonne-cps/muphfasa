@@ -153,14 +153,6 @@ amrex::Real InputParser::reynoldsNumber() const
     return val;
 }
 
-amrex::Real InputParser::machNumber() const
-{
-    amrex::ParmParse pp("units");
-    amrex::Real val = amrex::Real(0.0);
-    pp.query("Ma", val);
-    return val;
-}
-
 amrex::Real InputParser::refLength() const
 {
     amrex::ParmParse pp("units");
@@ -204,14 +196,6 @@ std::vector<amrex::Real> InputParser::geometryProbHi() const
     pp.getarr("prob_hi", prob_hi, 0, AMREX_SPACEDIM);
 
     return prob_hi;
-}
-
-std::string InputParser::geometryType() const
-{
-    amrex::ParmParse pp("geometry");
-    std::string val = "box";
-    pp.query("type", val);
-    return val;
 }
 
 bool InputParser::useEB() const
