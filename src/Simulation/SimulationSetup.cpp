@@ -63,17 +63,21 @@ SimulationImpl<LatticeTag, CollisionModel>::SimulationImpl(const InputParser& pa
 
     // Setup Geometry of Problem
     m_geom_handler = std::make_unique<GeometryHandler>(params);
+    m_geom_handler->buildBoxArray(params.maxGridSize());
+
+    // init EB
     if (params.useEB()) {
 #ifdef AMREX_USE_EB
-        m_geom_handler->initEB(params.geometryType());
-#else
-        amrex::Abort(
-            "inputs: geometry.use_eb=1 but muphfasa was built without EB "
-            "support; rebuild with USE_EB=TRUE (GNUMake) or "
-            "-Dmuphfasa_ENABLE_EB=ON (CMake)");
+    m_geom_handler->initEB();
+    // Removes fully covered boxes: m_ba/m_dm below no longer cover the domain.
+    m_geom_handler->buildEBFactory(LatticeTag::nGhost);
+#else 
+    amrex::Abort(
+        "inputs: geometry.use_eb=1 but muphfasa was built without EB "
+        "support; rebuild with USE_EB=TRUE (GNUMake) or "
+        "-Dmuphfasa_ENABLE_EB=ON (CMake)");
 #endif
     }
-    m_geom_handler->buildBoxArray(params.maxGridSize());
 
     m_geom = m_geom_handler->geometry();
     m_ba   = m_geom_handler->boxArray();
