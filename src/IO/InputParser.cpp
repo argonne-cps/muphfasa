@@ -244,6 +244,12 @@ std::array<std::string, 2 * AMREX_SPACEDIM> InputParser::bcNames() const
     for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
         names[2 * dir]     = lo[dir];
         names[2 * dir + 1] = hi[dir];
+
+        // check periodic bounds match
+        if (lo[dir] == "Periodic" || hi[dir] == "Peroidic"){
+            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(lo[dir] == hi[dir],
+                "Periodic boundary types need to match at the lo and hi side");
+        }
     }
     return names;
 }
