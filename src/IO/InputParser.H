@@ -96,6 +96,15 @@ public:
     // sim.max_step stays an absolute step count, so a restart from step S
     // runs steps S+1 .. max_step.
     std::string restartFile()        const;
+
+    // ── In situ visualization (Ascent) ───────────────────────────────────
+    // insitu.interval     : run the in situ pipeline every N steps (0 = off).
+    // insitu.actions_file : Ascent actions YAML/JSON (default ascent_actions.yaml).
+    // insitu.backend      : optional Viskores backend for Ascent's runtime
+    //                       (serial | openmp | cuda | ...); empty = Ascent default.
+    int         insituInterval()     const;
+    std::string insituActionsFile()  const;
+    std::string insituBackend()      const;
 };
 
 } // namespace muphfasa

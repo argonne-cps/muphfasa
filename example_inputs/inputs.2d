@@ -47,3 +47,10 @@ amr.plot_int        = 500
 amr.chk_int         = 2000
 amr.plot_file       = plt
 amr.check_file      = chk
+
+# ── In situ visualization (Ascent) ─────────────────────────────────────────
+# Needs a solver built with Ascent (see README). Renders images during the run
+# as described in the actions file; edit that file to change the pictures
+# without recompiling.
+# insitu.interval     = 500                       # every N steps; 0 = off
+# insitu.actions_file = ascent_actions_2d.yaml

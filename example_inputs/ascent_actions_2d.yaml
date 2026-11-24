@@ -1,0 +1,16 @@
+# Ascent actions for in situ visualization of a 2-D muphfasa run.
+# Used with:  insitu.interval = 500   insitu.actions_file = ascent_actions_2d.yaml
+# Variables available: density, vx, vy, vmag (|u|), all in SI units.
+# Ascent re-reads this file at every in situ step, so it can be edited while
+# the solver runs. One PNG per in situ step: insitu_vmag_<step>.png
+-
+  action: "add_scenes"
+  scenes:
+    s1:
+      plots:
+        p1:
+          type: "pseudocolor"
+          field: "vmag"
+          color_table:
+            name: "Viridis"
+      image_prefix: "insitu_vmag_%07d"

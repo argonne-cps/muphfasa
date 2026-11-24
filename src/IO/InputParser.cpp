@@ -322,4 +322,28 @@ std::string InputParser::restartFile() const
     return val;
 }
 
+int InputParser::insituInterval() const
+{
+    amrex::ParmParse pp("insitu");
+    int val = 0;
+    pp.query("interval", val);
+    return val;
+}
+
+std::string InputParser::insituActionsFile() const
+{
+    amrex::ParmParse pp("insitu");
+    std::string val = "ascent_actions.yaml";
+    pp.query("actions_file", val);
+    return val;
+}
+
+std::string InputParser::insituBackend() const
+{
+    amrex::ParmParse pp("insitu");
+    std::string val;
+    pp.query("backend", val);
+    return val;
+}
+
 } // namespace muphfasa
