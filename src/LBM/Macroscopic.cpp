@@ -119,7 +119,7 @@ void computeMacroscopic(const amrex::MultiFab& f_mf,
 {
     BL_PROFILE("computeMacroscopic()");
 
-    #ifdef _OPENMP
+    #ifdef AMREX_USE_OMP
     #pragma omp parallel
     #endif
     for (amrex::MFIter mfi(f_mf, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
@@ -144,7 +144,7 @@ void computeMacroscopic(const amrex::MultiFab& f_mf,
 {
     BL_PROFILE("computeMacroscopic(forced)");
 
-    #ifdef _OPENMP
+    #ifdef AMREX_USE_OMP
     #pragma omp parallel
     #endif
     for (amrex::MFIter mfi(f_mf, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {

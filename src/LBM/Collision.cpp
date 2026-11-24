@@ -100,7 +100,7 @@ void pullCollideFusedMF(const amrex::MultiFab&       fin_mf,
 
     BL_PROFILE("pullCollideFusedMF()");
 
-    #ifdef _OPENMP
+    #ifdef AMREX_USE_OMP
     #pragma omp parallel
     #endif
     for (amrex::MFIter mfi(fin_mf, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
@@ -126,7 +126,7 @@ void pullCollideFusedMF(const amrex::MultiFab&       fin_mf,
 
     BL_PROFILE("pullCollideFusedMF(forced)");
 
-    #ifdef _OPENMP
+    #ifdef AMREX_USE_OMP
     #pragma omp parallel
     #endif
     for (amrex::MFIter mfi(fin_mf, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
