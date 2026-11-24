@@ -7,6 +7,7 @@
 #define MUPHFASA_SIMULATION_SETUP_H
 
 #include "ISimulation.H"
+#include "IO/InSitu.H"
 #include "LBM/BoundaryConditions.H"
 
 #include <AMReX_Array.H>
@@ -67,6 +68,7 @@ public:
 private:
     // ── Input and unit conversion ─────────────────────────────────────────
     const InputParser&           m_params;
+    InSitu                       m_insitu;   // Ascent hook, inert unless insitu.interval > 0
     std::unique_ptr<UnitConverter> m_units;
     amrex::Real m_omega{};
 

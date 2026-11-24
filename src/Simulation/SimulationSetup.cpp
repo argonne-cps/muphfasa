@@ -31,7 +31,8 @@ namespace muphfasa {
 
 template <typename LatticeTag, typename CollisionModel>
 SimulationImpl<LatticeTag, CollisionModel>::SimulationImpl(const InputParser& params)
-    : m_params(params)
+    : m_params(params),
+      m_insitu(params)
 {
 
     // Set phys/lattice units. lbm.u_lat / lbm.tau (both optional) let the
@@ -170,12 +171,14 @@ void SimulationImpl<LatticeTag, CollisionModel>::writeOutput(int step)
 {
     BL_PROFILE("SimulationImpl::writeOutput()");
 
-    if (m_params.plotInterval() > 0 && step % m_params.plotInterval() == 0) {
+    const bool plot_due   = m_params.plotInterval() > 0 && step % m_params.plotInterval() == 0;
+    const bool insitu_due = m_insitu.due(step);
+
+    if (plot_due || insitu_due) {
 
         updateMacroscopic(step);
 
-        const std::string fname = plotfileName(m_params.plotfilePrefix(), step);
-        // Plotfiles are written in physical (SI) units; solver state stays lattice.
+        // Plotfiles and in situ output are in physical (SI) units; solver state stays lattice.
         const amrex::Real t_phys = m_units->toPhysicalTime(m_time);
 
         // copy rho/vel
@@ -187,8 +190,13 @@ void SimulationImpl<LatticeTag, CollisionModel>::writeOutput(int step)
         // convert units
         m_units->toPhysical(rho_phys, vel_phys);
 
-        // writeout
+        if (plot_due) {
+            const std::string fname = plotfileName(m_params.plotfilePrefix(), step);
         writeMacroPlotfile(fname, rho_phys, vel_phys, m_geom, t_phys, step);
+        }
+        if (insitu_due) {
+            m_insitu.execute(rho_phys, vel_phys, m_geom, t_phys, step);
+        }
     }
 
     if (m_params.checkpointInterval() > 0 && step % m_params.checkpointInterval() == 0) {
