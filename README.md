@@ -114,7 +114,7 @@ insitu.actions_file = ascent_actions_3d.yaml       # what to render (default asc
 # insitu.backend    = openmp                       # optional Viskores backend for Ascent
 ```
 
-The actions file is read by Ascent at every in situ step, so the pictures can be changed while the run is going, without recompiling. Examples are in `example_inputs/` (`ascent_actions_2d.yaml`: pseudocolor of the speed; `ascent_actions_3d.yaml`: slice through the domain). Ascent sees `density`, `vx`, `vy`, `vz` and the speed `vmag`, all in SI units, on the same grid as the plotfiles, and writes `<image_prefix><step>.png` into the directory the solver runs in. Ascent does not abort on a misspelled field name in the actions file, so check that the colour bar of the first image shows the expected range.
+The actions file is read by Ascent at every in situ step, so the pictures can be changed while the run is going, without recompiling. Examples are in `example_inputs/` (`ascent_actions_2d.yaml`: pseudocolor of the speed; `ascent_actions_3d.yaml`: slice through the domain). Ascent sees `density`, `vx`, `vy`, `vz`, all in SI units, on the same grid as the plotfiles, and writes `<image_prefix><step>.png` into the directory the solver runs in. Ascent does not abort on a misspelled field name in the actions file, so check that the colour bar of the first image shows the expected range.
 
 `insitu.interval` is independent of `amr.plot_int`; in situ runs are synchronous (the solver waits for Ascent). `util/input_info` reports the in situ settings.
 

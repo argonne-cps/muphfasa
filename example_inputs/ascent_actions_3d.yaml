@@ -1,6 +1,6 @@
 # Ascent actions for in situ visualization of a 3-D muphfasa run.
 # Used with:  insitu.interval = 500   insitu.actions_file = ascent_actions_3d.yaml
-# Variables available: density, vx, vy, vz, vmag (|u|), all in SI units.
+# Variables available: density, vx, vy, vz, all in SI units.
 # Ascent re-reads this file at every in situ step, so it can be edited while
 # the solver runs. One PNG per in situ step: insitu_slice_<step>.png
 #
@@ -30,7 +30,7 @@
         p1:
           type: "pseudocolor"
           pipeline: "pl1"
-          field: "vmag"
+          field: "vz"
           color_table:
             name: "Viridis"
       image_prefix: "insitu_slice_%07d"

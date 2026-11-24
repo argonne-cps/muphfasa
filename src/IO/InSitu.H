@@ -1,6 +1,6 @@
 // InSitu.H — In situ visualization / analysis hook (Ascent).
 // Called from the simulation's output step: hands density and velocity (in
-// physical units) plus the derived speed "vmag" to Ascent through AMReX's
+// physical units)  to Ascent through AMReX's
 // Conduit Blueprint converter, then runs the actions in an Ascent actions
 // file (slices, contours, pseudocolor renders, ...). Synchronous: the solver
 // waits for Ascent to finish.
@@ -41,7 +41,7 @@ public:
 
     // Publish the fields to Ascent and run its actions. rho_phys: 1 component,
     // vel_phys: AMREX_SPACEDIM components, both valid cells only, same layout.
-    // Variables seen by Ascent: density, vx, vy[, vz], vmag.
+    // Variables seen by Ascent: density, vx, vy[, vz].
     void execute(const amrex::MultiFab& rho_phys,
                  const amrex::MultiFab& vel_phys,
                  const amrex::Geometry& geom,
