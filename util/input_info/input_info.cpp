@@ -382,6 +382,9 @@ int run(const std::string& input_file)
     const auto accel = params.forcingAccel();
     const int plotInt = params.plotInterval();
     const int chkInt = params.checkpointInterval();
+    const int insituInt = params.insituInterval();
+    const std::string insituActions = params.insituActionsFile();
+    const std::string insituBackend = params.insituBackend();
     const std::string plotPrefix = params.plotfilePrefix();
     const std::string chkPrefix = params.checkpointPrefix();
     const int maxGrid = params.maxGridSize();
@@ -663,6 +666,22 @@ int run(const std::string& input_file)
     row("checkpoints", chkInt > 0 ? fmt("%lld  (every %d steps, prefix \"%s\")",
                                         static_cast<long long>(outputCount(chkInt)), chkInt, chkPrefix.c_str())
                                   : "disabled (amr.chk_int <= 0)");
+    row("in situ", insituInt > 0
+            ? fmt("%lld  (every %d steps, Ascent actions \"%s\"%s)", static_cast<long long>(outputCount(insituInt)),
+                  insituInt, insituActions.c_str(),
+                  insituBackend.empty() ? "" : fmt(", backend %s", insituBackend.c_str()).c_str())
+            : "disabled (insitu.interval <= 0)");
+    if (insituInt > 0) {
+        adv.push_back({false, "insitu.interval > 0: the solver must be built with Ascent "
+                              "(-Dmuphfasa_ENABLE_ASCENT=ON, or USE_ASCENT=TRUE USE_CONDUIT=TRUE); "
+                              "this tool cannot tell how it was built.", {}});
+        if (!std::ifstream(insituActions).good()) {
+            adv.push_back({true, fmt("insitu.actions_file = \"%s\" not found; the solver aborts at startup.",
+                                     insituActions.c_str()),
+                           {"The path is relative to the directory the solver is run from "
+                            "(and this tool: run it from the same directory)."}});
+        }
+    }
 
     // ---- disk usage ----
     // Sizes of the file contents (not rounded up to filesystem blocks). Every
