@@ -50,7 +50,7 @@ public:
     void advance() override;
 
     // update density and velocity inbetween steps 
-    void updateMacroscopic(int step) override;
+    void updateMacroscopic(int step, bool phys = true) override;
     // Write plotfile and/or checkpoint when the output intervals are hit.
     void writeOutput(int step) override;
 

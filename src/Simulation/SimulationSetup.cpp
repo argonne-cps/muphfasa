@@ -140,7 +140,7 @@ void SimulationImpl<LatticeTag, CollisionModel>::advance()
 }
 
 template <typename LatticeTag, typename CollisionModel>
-void SimulationImpl<LatticeTag, CollisionModel>::updateMacroscopic(int step)
+void SimulationImpl<LatticeTag, CollisionModel>::updateMacroscopic(int step, bool phys)
 {
     // only compute macro variables if they haven't been filled for
     // this timestep
@@ -155,6 +155,9 @@ void SimulationImpl<LatticeTag, CollisionModel>::updateMacroscopic(int step)
         else {
             computeMacroscopic<LatticeTag>(m_fout, m_rho, m_vel, m_force_lat);
         }
+
+        // convert to physical units
+        if (phys) {m_units->toPhysical(m_rho, m_vel);}
 
         m_macro_update_step = step;
     }
@@ -176,26 +179,18 @@ void SimulationImpl<LatticeTag, CollisionModel>::writeOutput(int step)
 
     if (plot_due || insitu_due) {
 
+        // calc physical rho and vel
         updateMacroscopic(step);
 
         // Plotfiles and in situ output are in physical (SI) units; solver state stays lattice.
         const amrex::Real t_phys = m_units->toPhysicalTime(m_time);
 
-        // copy rho/vel
-        amrex::MultiFab rho_phys(m_rho.boxArray(), m_rho.DistributionMap(), m_rho.nComp(), 0);
-        amrex::MultiFab vel_phys(m_vel.boxArray(), m_vel.DistributionMap(), m_vel.nComp(), 0);
-        amrex::MultiFab::Copy(rho_phys, m_rho, 0, 0, m_rho.nComp(), 0);
-        amrex::MultiFab::Copy(vel_phys, m_vel, 0, 0, m_vel.nComp(), 0);
-
-        // convert units
-        m_units->toPhysical(rho_phys, vel_phys);
-
         if (plot_due) {
             const std::string fname = plotfileName(m_params.plotfilePrefix(), step);
-        writeMacroPlotfile(fname, rho_phys, vel_phys, m_geom, t_phys, step);
+            writeMacroPlotfile(fname, m_rho, m_vel, m_geom, t_phys, step);
         }
         if (insitu_due) {
-            m_insitu.execute(rho_phys, vel_phys, m_geom, t_phys, step);
+            m_insitu.execute(m_rho, m_vel, m_geom, t_phys, step);
         }
     }
 
