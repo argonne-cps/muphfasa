@@ -79,6 +79,7 @@ The CMake binary is `build/muphfasa` (or `build2d/muphfasa`).
 | `USE_CUDA/HIP=TRUE` | `muphfasa_ENABLE_CUDA/HIP=ON` | `FALSE/OFF` | NVIDIA/AMD GPU backends (mutually exclusive) |
 | `USE_SYCL=TRUE` | `muphfasa_ENABLE_SYCL=ON` | `FALSE/OFF` | SYCL GPU backend (DPC++/icpx or AdaptiveCpp; GNUMake forces `COMP=sycl`). Mutually exclusive with CUDA/HIP |
 | `DEBUG=TRUE/FALSE` | `CMAKE_BUILD_TYPE=Debug/Release` | `FALSE/Release` | Debug build |
+| `USE_CONDUIT=TRUE USE_ASCENT=TRUE ASCENT_DIR=.. CONDUIT_DIR=..` | `muphfasa_ENABLE_ASCENT=ON -DAscent_DIR=<install>/lib/cmake/ascent` | `FALSE/OFF` | In situ visualization with Ascent (see below) |
 | — | `muphfasa_BUILD_TESTS=ON/OFF` | `OFF` | Build unit + regression tests |
 
 ## Running the solver
@@ -93,6 +94,31 @@ mpirun -n 4 ./muphfasa3d.gnu.MPI.ex example_inputs/inputs.3d
 ```
 
 Example inputs are in `example_inputs/` (`inputs.2d`, `inputs.3d`). Key parameters are documented there.
+
+## In situ visualization (Ascent)
+
+The solver can render images while it runs, using [Ascent](https://github.com/Alpine-DAV/ascent) through AMReX's Conduit Blueprint converter. It needs an Ascent install (built with MPI if the solver uses MPI), and is off unless the solver is built with it:
+
+```sh
+# CMake
+cmake -S . -B build -Dmuphfasa_ENABLE_ASCENT=ON -DAscent_DIR=<ascent install>/lib/cmake/ascent
+# GNUMake
+make DIM=3 USE_CONDUIT=TRUE USE_ASCENT=TRUE ASCENT_DIR=<ascent install> CONDUIT_DIR=<conduit install>
+```
+
+Then enable it in the input file:
+
+```
+insitu.interval     = 500                          # every N steps; 0 (default) = off
+insitu.actions_file = ascent_actions_3d.yaml       # what to render (default ascent_actions.yaml)
+# insitu.backend    = openmp                       # optional Viskores backend for Ascent
+```
+
+The actions file is read by Ascent at every in situ step, so the pictures can be changed while the run is going, without recompiling. Examples are in `example_inputs/` (`ascent_actions_2d.yaml`: pseudocolor of the speed; `ascent_actions_3d.yaml`: slice through the domain). Ascent sees `density`, `vx`, `vy`, `vz` and the speed `vmag`, all in SI units, on the same grid as the plotfiles, and writes `<image_prefix><step>.png` into the directory the solver runs in. Ascent does not abort on a misspelled field name in the actions file, so check that the colour bar of the first image shows the expected range.
+
+`insitu.interval` is independent of `amr.plot_int`; in situ runs are synchronous (the solver waits for Ascent). `util/input_info` reports the in situ settings.
+
+> GPU builds are not tested: the field data is handed to Ascent as it is, and with AMReX's default settings it lives in device memory. A warning is printed at the first in situ step if it is not host-accessible; if Ascent cannot use it, run with `amrex.the_arena_is_managed=1`.
 
 ## Tests
 

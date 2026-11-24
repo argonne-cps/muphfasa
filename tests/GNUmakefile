@@ -44,6 +44,7 @@ CEXE_sources += GeometryHandler.cpp
 CEXE_sources += InputParser.cpp
 CEXE_sources += Checkpoint.cpp
 CEXE_sources += Plotfile.cpp
+CEXE_sources += InSitu.cpp
 CEXE_sources += SimulationSetup.cpp
 
 include $(AMREX_HOME)/Tools/GNUMake/Make.defs

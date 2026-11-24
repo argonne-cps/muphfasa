@@ -21,6 +21,7 @@ set(SOLVER_SOURCES_NO_MAIN
     ${CMAKE_SOURCE_DIR}/src/IO/InputParser.cpp
     ${CMAKE_SOURCE_DIR}/src/IO/Checkpoint.cpp
     ${CMAKE_SOURCE_DIR}/src/IO/Plotfile.cpp
+    ${CMAKE_SOURCE_DIR}/src/IO/InSitu.cpp
     ${CMAKE_SOURCE_DIR}/src/Simulation/SimulationSetup.cpp
     ${CMAKE_SOURCE_DIR}/src/Simulation/SimulationFactory.cpp
 )
@@ -39,6 +40,7 @@ set(UNIT_TEST_NAMES
     test_mass_conservation
     test_forcing
     test_restart
+    test_insitu
 )
 
 foreach(test_name IN LISTS UNIT_TEST_NAMES)
