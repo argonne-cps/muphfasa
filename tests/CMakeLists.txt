@@ -41,6 +41,7 @@ set(UNIT_TEST_NAMES
     test_forcing
     test_restart
     test_insitu
+    test_macro_ghosts
 )
 
 foreach(test_name IN LISTS UNIT_TEST_NAMES)

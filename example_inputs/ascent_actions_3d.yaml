@@ -2,7 +2,15 @@
 # Used with:  insitu.interval = 500   insitu.actions_file = ascent_actions_3d.yaml
 # Variables available: density, vx, vy, vz, all in SI units.
 # Ascent re-reads this file at every in situ step, so it can be edited while
-# the solver runs. One PNG per in situ step: insitu_slice_<step>.png
+# the solver runs. One PNG per in situ step: insitu_vortz_<step>.png
+#
+# Pipeline pl1 derives the z-vorticity and slices it:
+#   f1 composite_vector : vx, vy, vz            -> vector field "velocity"
+#   f2 vorticity        : curl(velocity)        -> vector field "vorticity" [1/s]
+#   f3 vector_component : vorticity component 2 -> scalar field "vorticity_z"
+#   f4 slice            : plane through the result
+# Filters run in the order listed. The slice must come last: the vorticity
+# needs the 3-D field, and a slice is only a 2-D surface.
 #
 # The slice plane is given in physical coordinates: this one cuts z = 0.5
 # through example_inputs/inputs.3d (domain 2 x 1 x 1). Move "point" (and
@@ -12,6 +20,28 @@
   pipelines:
     pl1:
       f1:
+        type: "composite_vector"
+        params:
+          field1: "vx"
+          field2: "vy"
+          field3: "vz"
+          output_name: "velocity"
+      f2:
+        type: "vorticity"
+        params:
+          field: "velocity"
+          output_name: "vorticity"
+          # Keep "true": the cell-centred gradient needs one ghost layer,
+          # which muphfasa provides. Ascent's default point-based gradient 
+          # needs two layers
+          use_cell_gradient: "true"
+      f3:
+        type: "vector_component"
+        params:
+          field: "vorticity"
+          component: 2
+          output_name: "vorticity_z"
+      f4:
         type: "slice"
         params:
           point:
@@ -30,7 +60,12 @@
         p1:
           type: "pseudocolor"
           pipeline: "pl1"
-          field: "vz"
+          field: "vorticity_z"
+          # Vorticity changes sign, so a diverging colour map reads best.
           color_table:
-            name: "Viridis"
-      image_prefix: "insitu_slice_%07d"
+            name: "Cool to Warm"
+          # The colour range is set per image from the data shown (ghost cells
+          # excluded). Pin it to compare images across steps, e.g.
+          # min_value: -0.3
+          # max_value: 0.3
+      image_prefix: "insitu_vortz_%07d"

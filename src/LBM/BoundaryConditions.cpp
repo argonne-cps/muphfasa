@@ -96,17 +96,15 @@ ResolvedFaceBC resolveBC(
     return out;
 }
 
-template <typename LatticeTag>
-void BCManager<LatticeTag>::finalize()
+ResolvedTable resolveFaceTable(
+    const amrex::GpuArray<lbmBCtype, 2 * AMREX_SPACEDIM>& face_bc,
+    const amrex::GpuArray<amrex::Real, 2 * AMREX_SPACEDIM>& face_rho,
+    const amrex::GpuArray<amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>, 2 * AMREX_SPACEDIM>& face_vel)
 {
     // Initialize all resolved entries to Periodic — purely-periodic ghosts
-    // are never looked up (operator() zeroes periodic dims) and purely-periodic
+    // are never looked up (the managers zero periodic dims) and purely-periodic
     // codes should remain Periodic, not NoSlip.
-    for (int i = 0; i < detail::numCodes(); ++i) {
-        m_resolved[i].type = lbmBCtype::Periodic;
-        m_resolved[i].rho = 1.0;
-        for (int d = 0; d < AMREX_SPACEDIM; ++d) m_resolved[i].U[d] = 0;
-    }
+    ResolvedTable table{};   // ResolvedFaceBC defaults to Periodic, rho 1, U 0
 
     // Enumerate codes
     // For each dim, code[d] in {-1,0,1}
@@ -124,7 +122,7 @@ void BCManager<LatticeTag>::finalize()
         if (all_zero) continue;
 
         // Gather faces for nonzero dims, skipping Periodic faces (mirrors
-        // operator()'s zeroing of periodic dims; e.g. a corner with one
+        // detail::boundaryCode's zeroing of periodic dims; e.g. a corner with one
         // periodic side resolves to the remaining wall face).
         amrex::Vector<lbmBCtype> types;
         amrex::Vector<amrex::Real> rhos;
@@ -133,10 +131,10 @@ void BCManager<LatticeTag>::finalize()
         for (int d = 0; d < AMREX_SPACEDIM; ++d) {
             if (code[d] != 0) {
                 int fi = faceIndex(d, code[d]);
-                if (m_face_bc[fi] == lbmBCtype::Periodic) continue;
-                types.push_back(m_face_bc[fi]);
-                rhos.push_back(m_face_rho_wall[fi]);
-                Us.push_back(m_face_vel[fi]);
+                if (face_bc[fi] == lbmBCtype::Periodic) continue;
+                types.push_back(face_bc[fi]);
+                rhos.push_back(face_rho[fi]);
+                Us.push_back(face_vel[fi]);
                 // name for error message
                 std::string nm = (code[d] < 0 ? "lo" : "hi");
                 nm = std::string("d")+std::to_string(d)+nm;
@@ -147,11 +145,15 @@ void BCManager<LatticeTag>::finalize()
         // (purely periodic ghost — FillBoundary handled it).
         if (types.empty()) continue;
 
-        ResolvedFaceBC r = resolveBC(types, rhos, Us, names);
-        m_resolved[idx].type = r.type;
-        m_resolved[idx].rho = r.rho;
-        m_resolved[idx].U = r.U;
+        table[idx] = resolveBC(types, rhos, Us, names);
     }
+    return table;
+}
+
+template <typename LatticeTag>
+void BCManager<LatticeTag>::finalize()
+{
+    m_resolved = resolveFaceTable(m_face_bc, m_face_rho_wall, m_face_vel);
 }
 
 #if (AMREX_SPACEDIM == 2)

@@ -40,7 +40,8 @@ public:
     int interval() const noexcept { return m_interval; }
 
     // Publish the fields to Ascent and run its actions. rho_phys: 1 component,
-    // vel_phys: AMREX_SPACEDIM components, both valid cells only, same layout.
+    // vel_phys: AMREX_SPACEDIM components, same layout and ghost width. Ghost
+    // cells, if any, must be filled: Ascent's filters (gradient, vorticity) read them.
     // Variables seen by Ascent: density, vx, vy[, vz].
     void execute(const amrex::MultiFab& rho_phys,
                  const amrex::MultiFab& vel_phys,

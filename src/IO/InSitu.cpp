@@ -108,10 +108,11 @@ void InSitu::execute(const amrex::MultiFab& rho,
         m_impl->opened = true;
     }
 
-    // Pack density, velocity components into one MultiFab (no ghost cells).
-    amrex::MultiFab mf(rho.boxArray(), rho.DistributionMap(), AMREX_SPACEDIM + 1, 0);
-    amrex::MultiFab::Copy(mf, rho, 0, 0, 1, 0);
-    amrex::MultiFab::Copy(mf, vel, 0, 1, AMREX_SPACEDIM, 0);
+    // Pack density and velocity into the single MultiFab the Blueprint converter takes.
+    const amrex::IntVect ng = rho.nGrowVect();
+    amrex::MultiFab mf(rho.boxArray(), rho.DistributionMap(), AMREX_SPACEDIM + 1, ng);
+    amrex::MultiFab::Copy(mf, rho, 0, 0, 1, ng);
+    amrex::MultiFab::Copy(mf, vel, 0, 1, AMREX_SPACEDIM, ng);
 
     amrex::Vector<std::string> names = {"density", AMREX_D_DECL("vx", "vy", "vz")};
 
