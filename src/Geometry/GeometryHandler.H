@@ -13,6 +13,8 @@
 #include <AMReX_REAL.H>
 #include <AMReX_RealBox.H>
 
+#include "EBClassify.H"
+
 #ifdef AMREX_USE_EB
 #include <AMReX_EBFabFactory.H>
 #endif
@@ -24,6 +26,7 @@ namespace muphfasa {
 
 class InputParser;  // forward declaration
 
+template <typename LatticeTag>
 class GeometryHandler
 {
 public:
@@ -41,20 +44,17 @@ public:
     // Needs only the Geometry, so it can run before buildBoxArray().
     void initEB();
 
-    // After buildBoxArray(): build the EB factory at EBSupport::full with
-    // `nghost` ghost layers, drop every box whose valid cells are all solid
-    // (vfrac <= 0.5, see EBClassify.H), and rebuild the BoxArray,
-    // DistributionMapping and factory on the remaining boxes. The BoxArray
-    // therefore no longer covers the domain: ghost cells that fall inside a
-    // removed box are solid and are never filled by FillBoundary.
-    void buildEBFactory(int nghost);
+
 
 #ifdef AMREX_USE_EB
     // Factory (and its cell flags) matching boxArray()/distMap(); valid after
-    // buildEBFactory() until releaseEBFactory().
+    // buildEBFactory()
     const amrex::EBFArrayBoxFactory& ebFactory() const noexcept { return *m_EBfactory; }
     bool hasEBFactory() const noexcept { return m_EBfactory != nullptr; }
-    void releaseEBFactory() noexcept { m_EBfactory.reset(); }
+    const amrex::MultiCutFab& qval() const noexcept { return m_qval; }
+
+    void setSolid(amrex::MultiFab& mf, amrex::Real val) const;
+    void zeroSolid(amrex::MultiFab& mf) const { setSolid(mf, amrex::Real(0.0)); }
 #endif
 
     // ── Grid construction ────────────────────────────────────────────────
@@ -69,7 +69,22 @@ private:
     amrex::BoxArray            m_ba;
     amrex::DistributionMapping m_dm;
 #ifdef AMREX_USE_EB
+    // After buildBoxArray(): build the EB factory at EBSupport::full with
+    // `nghost` ghost layers 
+    void buildEBFactory();
     std::unique_ptr<amrex::EBFArrayBoxFactory> m_EBfactory;
+
+    // m_qval is defined on singleValued cells from the EBfactory.
+    // holds the wall fraction q:
+    // EBwallModel::HalfWay q = 0.5
+    // EBWallModel::Bouzidi 0 < q < 1
+    //    solid node (vfra>=0.5): 0.5 < q < 1
+    //    fluid node (vfrac<0.5): 0 < q < 0.5
+    // fillQ runs once after factory is built in initEB
+    //
+    amrex::MultiCutFab m_qval;
+    void fillQ(EBWallModel wm);
+
 #endif
     bool                       m_has_eb = false;
 };

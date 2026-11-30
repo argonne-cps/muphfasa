@@ -20,7 +20,8 @@
 
 namespace muphfasa {
 
-GeometryHandler::GeometryHandler(const InputParser& params)
+template <typename LatticeTag>
+GeometryHandler<LatticeTag>::GeometryHandler(const InputParser& params)
 {
     // create comp boundary 0 to n-1
     const auto n_cells = params.ncells();
@@ -57,13 +58,27 @@ GeometryHandler::GeometryHandler(const InputParser& params)
     m_geom.define(domain, real_box, amrex::CoordSys::cartesian, is_periodic);
 }
 
-void GeometryHandler::initEB()
+template <typename LatticeTag>
+void GeometryHandler<LatticeTag>::initEB()
 {
 #ifdef AMREX_USE_EB
     // EB2::Build keeps its own data on a global IndexSpace stack; ngrow only
     // has to cover the ghost depth requested later by buildEBFactory().
     EBFunc(EBBuilder(m_geom, /*ngrow=*/4));
     m_has_eb = true;
+
+    // build factory
+    buildEBFactory<LatticeTag>();
+
+    // embedded boundary: node types (vfrac center rule) and Bouzidi q per link
+    const EBWallModel wm = ebParseWallModel(m_params.ebWallModel());
+
+    // init qval with cell flag
+    m_qval.define(m_ba, m_dm, 1, LatticeTag::nGhost, m_EBfactory->getMultiEBCellFlagFab());
+
+    // fill qval
+    fillQ<LatticeTag>(wm);
+
 #else
     amrex::Abort(
         "GeometryHandler::initEB: muphfasa was built without EB support; "
@@ -71,76 +86,162 @@ void GeometryHandler::initEB()
 #endif
 }
 
-void GeometryHandler::buildEBFactory(int nghost)
+template <typename LatticeTag>
+void GeometryHandler<LatticeTag>::buildEBFactory()
 {
 #ifdef AMREX_USE_EB
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_has_eb && m_ba.size() > 0,
         "buildEBFactory: call initEB() and buildBoxArray() first");
 
+    int nghost = LatticeTag::nGhost;
     const amrex::Vector<int> ngrow{nghost, nghost, nghost};
     m_EBfactory = amrex::makeEBFabFactory(m_geom, m_ba, m_dm, ngrow, amrex::EBSupport::full);
 
-    // Each rank classifies only the boxes it owns; the max-reduction makes the
-    // list of fluid boxes identical on every rank. A box is fluid if any
-    // valid cell has vfrac > 0.5 (center rule, EBClassify.H).
-    amrex::Vector<int> has_fluid(m_ba.size(), 0);
-    const auto& vfrac = m_EBfactory->getVolFrac();
-    for (amrex::MFIter mfi(vfrac); mfi.isValid(); ++mfi) {
-        auto const& vf = vfrac.const_array(mfi);
-        const amrex::Box& vbx = mfi.validbox();
-
-        // setup Max Reduction
-        amrex::ReduceOps<amrex::ReduceOpMax> ro;
-        amrex::ReduceData<amrex::Real> rd(ro);
-        using RT = typename decltype(rd)::Type;
-
-        // Find max
-        ro.eval(vbx, rd, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept -> RT {
-            return vf(i,j,k);
-        });
-
-        // value() returns GpuTuple; get() returns value
-        amrex::Real maxvf = amrex::get<0>(rd.value(ro));
-
-        // any volfrac over 1/2 indicates fluid
-        if (!ebIsSolid(maxvf)) { has_fluid[mfi.index()] = 1; }
-    }
-    
-    // collect is fluid flags
-    amrex::ParallelDescriptor::ReduceIntMax(has_fluid.data(), static_cast<int>(has_fluid.size()));
-
-    // collect fluid boxes
-    amrex::BoxList fluid_boxes;
-    for (int b = 0; b < static_cast<int>(m_ba.size()); ++b) {
-        if (has_fluid[b] != 0) { fluid_boxes.push_back(m_ba[b]); }
-    }
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(fluid_boxes.size() > 0,
-        "buildEBFactory: the embedded boundary covers the entire domain");
-
-    const int n_removed = static_cast<int>(m_ba.size() - fluid_boxes.size());
-    if (n_removed > 0) {
-        amrex::Print() << "Embedded boundary: removed " << n_removed << " of " << m_ba.size()
-                       << " boxes that are fully solid (vfrac <= 0.5)\n";
-        m_ba = amrex::BoxArray(std::move(fluid_boxes));
-        m_dm = amrex::DistributionMapping(m_ba);
-        m_EBfactory = amrex::makeEBFabFactory(m_geom, m_ba, m_dm, ngrow, amrex::EBSupport::full);
-    }
 #else
     amrex::ignore_unused(nghost);
     amrex::Abort("GeometryHandler::buildEBFactory: built without EB support");
 #endif
 }
 
-void GeometryHandler::buildBoxArray(int max_grid_size)
+template <typename LatticeTag>
+void GeometryHandler<LatticeTag>::buildBoxArray(int max_grid_size)
 {
     m_ba = amrex::BoxArray(m_geom.Domain());
     m_ba.maxSize(max_grid_size);
     m_dm = amrex::DistributionMapping(m_ba);
 }
 
-amrex::RealBox GeometryHandler::physDomain() const noexcept
+template <typename LatticeTag>
+amrex::RealBox GeometryHandler<LatticeTag>::physDomain() const noexcept
 {
     return m_geom.ProbDomain();
 }
+
+#ifdef AMREX_USE_EB
+
+template <typename LatticeTag>
+void GeometryHandler<LatticeTag>::setSolid(amrex::MultiFab& mf, amrex::Real val) const
+{
+    const int ncomp = mf.nComp();
+    const auto flag = m_EBfactory->getMultiEBCellFlagFab();
+    const auto vfrac = m_EBfactory->getVolFrac();
+
+    for (amrex::MFIter mfi(mf); mfi.isValid(); ++mfi) {
+        auto const& t = flag.const_array(mfi);
+        auto const& vf = vfrac.const_array(mfi);
+
+        auto const& a = mf.array(mfi);
+        amrex::ParallelFor(mfi.validbox(), ncomp, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) noexcept
+        {
+            if (t(i, j, k).isCovered()) { a(i, j, k, n) = val; }
+            else if (t(i, j, k).isSingleValued() && ebIsSolid(vf(i,j,k))) { a(i, j, k, n) = val; }
+        });
+    }
+    amrex::Gpu::streamSynchronize();
+}
+
+
+template <typename LatticeTag>
+void GeometryHandler<LatticeTag>::fillQ(EBWallModel wm)
+{
+
+    amrex::ReduceOps<amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum> ro;
+    amrex::ReduceData<amrex::Long, amrex::Long, amrex::Long> rd(ro);
+    using RT = typename decltype(rd)::Type;
+
+    const auto flags = m_EBfactory->getMultiEBCellFlagFab();
+    const auto vfrac = m_EBfactory->getVolFrac();
+
+    auto bndCentroid = m_EBfactory->getBndryCent();
+    auto bndNormal = m_EBfactory->getBndryNormal();
+
+    // set default qval negativ (no link)
+    m_qval.setVal(kNoLink);
+
+    for (amrex::MFIter mfi(flags, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
+        if (!m_qval.ok(mfi)) { continue; }
+        const amrex::Box tileBox = mfi.tilebox();
+
+        auto const& t  = flags.const_array(mfi);
+        auto const& vf = vfrac.const_array(mfi);
+        auto const& qv = m_qval.array(mfi);
+
+        auto const& bc = bndCentroid.const_array(mfi);
+        auto const& bn = bndNormal.const_array(mfi);
+
+        // Only the thread of fluid node x writes (x, n) and (x + c_n, n): no races.
+        ro.eval(tileBox, rd, [=] AMREX_GPU_DEVICE (amrex::IntVect iv) noexcept -> RT
+        {
+            // track for diag
+            amrex::Long nlinks = 0, nfallback = 0, nclamp = 0;
+
+            // define whether x is solid node and links, src, are 
+            // neighboring fluid cells. Or x is fluid node and src is solid.
+            bool linkSolid = false;
+            if (ebIsSolid(vf(iv))) {
+                // links attach to fluid nodes
+                linkSolid = false;
+            }
+            else {
+                // links attach to solid nodes
+                linkSolid = true;
+            }
+
+            for (int n = 1; n < LatticeTag::Q; ++n) {
+                const amrex::IntVect cn{AMREX_D_DECL(LatticeTag::cx(n),
+                                                     LatticeTag::cy(n),
+                                                     LatticeTag::cz(n))};
+
+                const amrex::IntVect src = iv + c;
+                if (ebIsSolid(vf(src)) != linkSolid) { continue; }
+
+                ++nlinks;
+
+                if (wm == EBWallModel::Halfway) {
+                    qv(iv, n) = amrex::Real(0.5);
+                }
+                else if (wm == EBWallModel::Bouzidi){
+
+                    amrex::Real q =  planeQ(linkSolid, bc, bn, iv, cn, nclamp);
+                
+                    // check if interpolation will run into another solid wall
+                    // fallback to halfway bounceback
+                    if (q < amrex::Real(0.5)) {
+                        const amrex::IntVect xinv = iv - cn;
+                        if (ebIsSolid(vf(xinv))) {
+                            q = amrex::Real(0.5);
+                            ++nfallback;
+                        }
+                    }
+                    qv(iv, n) = q;
+                }
+            }
+            return {nlinks, nfallback, nclamp, nBound};
+        });
+    }
+
+    auto const hv = rd.value(ro);
+    amrex::Long nLinks    = amrex::get<0>(hv);
+    amrex::Long nFallback = amrex::get<1>(hv);
+    amrex::Long nClamp    = amrex::get<2>(hv);
+    amrex::ParallelAllReduce::Sum(nLinks, amrex::ParallelContext::CommunicatorSub());
+    amrex::ParallelAllReduce::Sum(nFallback, amrex::ParallelContext::CommunicatorSub());
+
+    int numSolidCells;
+    // print out EB diagnostics
+    amrex::Print() << "Embedded boundary (" << ebWallModelName(wm) << "): "
+                   << numSolidCells << " solid cells, "
+                   << nLinks << " wall links";
+
+    if (nFallback > 0 || nClamp > 0) {
+        amrex::Print() << " (" << nFallback << " q < 1/2 links without a second fluid node use q=1/2)";
+        amrex::Print() << " (" << nClamp << " links which fell outside q-range (0-1). reverted to q=1/2";
+    }
+    amrex::Print() << "\n";
+
+
+}
+#endif
+
 
 } // namespace muphfasa
