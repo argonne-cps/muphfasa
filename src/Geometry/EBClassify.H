@@ -90,10 +90,14 @@ amrex::Real planeQ(bool linkSolid,
     }
 
     if (nc > eps) {
+        // iv is fluid, linking to solid node
+        // q < 1/2
         if (linkSolid) {
             const amrex::Real q = nb / nc;
             if (q > amrex::Real(0.0) && q < amrex::Real(0.5)) { return q; }
         }
+        // iv is solid, linking to fluid node
+        // q > 1/2
         else {
             const amrex::Real q = amrex::Real(1.0) + nb / nc;
             if (q >= amrex::Real(0.5) && q <= amrex::Real(1.0)) { return q; }

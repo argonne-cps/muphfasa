@@ -208,6 +208,7 @@ void GeometryHandler<LatticeTag>::fillQ()
                                                          LatticeTag::cy(n),
                                                          LatticeTag::cz(n))};
 
+                    // check src matches link (solid==solid or fluid==fluid)
                     const amrex::IntVect src = iv + cn;
                     if (ebIsSolid(vf(src)) != linkSolid) { continue; }
 
@@ -221,7 +222,7 @@ void GeometryHandler<LatticeTag>::fillQ()
                         amrex::Real q =  planeQ(linkSolid, bc, bn, iv, cn, nclamp);
                     
                         // check if interpolation will run into another solid wall
-                        // fallback to halfway bounceback
+                        // at x-c. If so, fallback to halfway bounceback
                         if (q < amrex::Real(0.5)) {
                             const amrex::IntVect xinv = iv - cn;
                             if (ebIsSolid(vf(xinv))) {
