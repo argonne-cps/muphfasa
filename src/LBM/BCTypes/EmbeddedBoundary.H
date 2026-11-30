@@ -24,8 +24,6 @@
 
 #ifdef AMREX_USE_EB
 
-#include "Geometry/EBMask.H"
-
 #include <AMReX_Gpu.H>
 #include <AMReX_MFIter.H>
 #include <AMReX_MultiFab.H>
