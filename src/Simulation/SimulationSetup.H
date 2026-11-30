@@ -23,7 +23,6 @@
 namespace muphfasa {
 
 class InputParser;
-class GeometryHandler;
 class UnitConverter;
 
 // LatticeTag fixes the velocity set (D2Q9, D3Q15, D3Q19, or D3Q27), and
@@ -65,7 +64,7 @@ public:
     amrex::Real omega() const noexcept override { return m_omega; }
     const UnitConverter& units() const noexcept override { return *m_units; }
     const amrex::Geometry& geom() const noexcept override { return m_geom; }
-    const amrex::EBFArrayBoxFactory ebFactory() const noexcept override { return m_geometry_handler->ebFactory();}
+    const amrex::EBFArrayBoxFactory EBFactory() const noexcept override { return m_geometry_handler->EBFactory();}
 
 private:
     // ── Input and unit conversion ─────────────────────────────────────────
@@ -80,7 +79,7 @@ private:
     bool m_has_forcing = false;
 
     // ── AMReX grid objects ────────────────────────────────────────────────
-    std::unique_ptr<GeometryHandler> m_geom_handler;
+    std::unique_ptr<GeometryHandler<LatticeTag>> m_geom_handler;
     amrex::Geometry                  m_geom;
     amrex::BoxArray                  m_ba;
     amrex::DistributionMapping       m_dm;

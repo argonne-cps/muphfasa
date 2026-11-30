@@ -166,9 +166,11 @@ void pullCollideFusedMF(const amrex::MultiFab& fin_mf,
                        amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& F);
 
 #ifdef AMREX_USE_EB
-// EB variants of the fused kernels. `type` is EBMask::type(): covered cells
+// EB variants of the fused kernels. `type` is amrex::FabType. covered cells
 // are solid nodes and are skipped, so the solid cells of fout keep whatever
-// they held. Regular and singlevalued (boundary) cells are fluid.
+// they held. Regular cells are fluid. Singlevalued are solid/fluid based on
+// the `vfrac` (volume fraction >= 0.5: Solid, volume fraction < 0.5: Fluid)
+//
 template <typename LatticeTag, typename CollisionModel>
 void pullCollideFusedArr(const amrex::Box& box,
                     amrex::Array4<const amrex::Real> const& fstar_in_arr,

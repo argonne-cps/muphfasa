@@ -117,9 +117,9 @@ void SimulationImpl<LatticeTag, CollisionModel>::advanceFused(int step)
     if (m_geom_handler->hasEB()) {
         // solid cells are skipped
         if (m_has_forcing) {
-            pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_geom_handler->ebFactory(), m_omega, m_force_lat);
+            pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_geom_handler->EBFactory(), m_omega, m_force_lat);
         } else {
-            pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_geom_handler->ebFactory(), m_omega);
+            pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_geom_handler->EBFactory(), m_omega);
         }
     } else
 #endif

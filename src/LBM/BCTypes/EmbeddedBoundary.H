@@ -37,7 +37,7 @@ namespace muphfasa {
 template <typename LatticeTag>
 void fillEB(amrex::MultiFab& f, const GeometryHandler<LatticeTag>& geom_handler)
 {
-    const amrex::EBFArrayBoxFactory& factory = geom_handler.ebFactory();
+    const amrex::EBFArrayBoxFactory& factory = geom_handler.EBFactory();
     const amrex::MultiCutFab& qval = geom_handler.qval();
 
     BL_PROFILE("fillEB");
@@ -96,7 +96,7 @@ amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> ebMomentumExchange(const amrex::Mul
                                                                 const GeometryHandler<LatticeTag>& geom_handler)
 {
 
-    const amrex::EBFArrayBoxFactory& factory = geom_handler.ebFactory();
+    const amrex::EBFArrayBoxFactory& factory = geom_handler.EBFactory();
     const amrex::MultiCutFab& qval = geom_handler.qval();
 
     amrex::ReduceOps<amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum> ro;

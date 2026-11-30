@@ -49,7 +49,7 @@ public:
 #ifdef AMREX_USE_EB
     // Factory (and its cell flags) matching boxArray()/distMap(); valid after
     // buildEBFactory()
-    const amrex::EBFArrayBoxFactory& ebFactory() const noexcept { return *m_EBfactory; }
+    const amrex::EBFArrayBoxFactory& EBFactory() const noexcept { return *m_EBfactory; }
     bool hasEBFactory() const noexcept { return m_EBfactory != nullptr; }
     const amrex::MultiCutFab& qval() const noexcept { return m_qval; }
 
