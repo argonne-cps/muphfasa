@@ -9,6 +9,7 @@
 
 #ifdef AMREX_USE_EB
 #include "EBClassify.H"
+#include "LBM/BCTypes/EmbeddedBoundary.H"
 #include <AMReX_EB2.H>
 #include <AMReX_EBFabFactory.H>
 #include <AMReX_EBCellFlag.H>
@@ -79,8 +80,9 @@ void GeometryHandler<LatticeTag>::initEB()
     // build factory
     buildEBFactory();
 
-    // init qval with cell flag
-    m_qval.define(m_ba, m_dm, 1, LatticeTag::nGhost, m_EBfactory->getMultiEBCellFlagFab());
+    // qval: one wall fraction per lattice direction (+ the link marker in comp 0),
+    // allocated on the singlevalued fabs of the factory's cell flags
+    m_qval.define(m_ba, m_dm, LatticeTag::Q, LatticeTag::nGhost, m_EBfactory->getMultiEBCellFlagFab());
 
     // fill qval
     fillQ();
@@ -92,22 +94,18 @@ void GeometryHandler<LatticeTag>::initEB()
 #endif
 }
 
+#ifdef AMREX_USE_EB
 template <typename LatticeTag>
 void GeometryHandler<LatticeTag>::buildEBFactory()
 {
-#ifdef AMREX_USE_EB
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_has_eb && m_ba.size() > 0,
         "buildEBFactory: call initEB() and buildBoxArray() first");
 
-    int nghost = LatticeTag::nGhost;
+    const int nghost = LatticeTag::nGhost;
     const amrex::Vector<int> ngrow{nghost, nghost, nghost};
     m_EBfactory = amrex::makeEBFabFactory(m_geom, m_ba, m_dm, ngrow, amrex::EBSupport::full);
-
-#else
-    amrex::ignore_unused(nghost);
-    amrex::Abort("GeometryHandler::buildEBFactory: built without EB support");
-#endif
 }
+#endif
 
 template <typename LatticeTag>
 void GeometryHandler<LatticeTag>::buildBoxArray(int max_grid_size)
@@ -124,7 +122,6 @@ amrex::RealBox GeometryHandler<LatticeTag>::physDomain() const noexcept
 }
 
 #ifdef AMREX_USE_EB
-
 template <typename LatticeTag>
 void GeometryHandler<LatticeTag>::setSolid(amrex::MultiFab& mf, amrex::Real val) const
 {
@@ -150,114 +147,23 @@ void GeometryHandler<LatticeTag>::setSolid(amrex::MultiFab& mf, amrex::Real val)
     amrex::Gpu::streamSynchronize();
 }
 
-
 template <typename LatticeTag>
 void GeometryHandler<LatticeTag>::fillQ()
 {
-    AMREX_ASSERT_WITH_MESSAGE(m_has_eb, "buildEBFactory: call initEB() and buildBoxArray() first");
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_EBfactory != nullptr, "fillQ: build the EB factory first");
 
-    amrex::ReduceOps<amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum> ro;
-    amrex::ReduceData<amrex::Long, amrex::Long, amrex::Long> rd(ro);
-    using RT = typename decltype(rd)::Type;
+    const EBLinkStats st = ebFillQ<LatticeTag>(*m_EBfactory, m_qval, m_wm);
 
-    auto const& flags = m_EBfactory->getMultiEBCellFlagFab();
-    auto const& vfrac = m_EBfactory->getVolFrac();
-
-    auto const& bndCentroid = m_EBfactory->getBndryCent();
-    auto const& bndNormal = m_EBfactory->getBndryNormal();
-
-    // set default qval negativ (no link)
-    m_qval.setVal(kNoLink);
-
-    for (amrex::MFIter mfi(flags, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
-        const amrex::Box tileBox = mfi.tilebox();
-        // skip boxes w/o cut cells
-        if (amrex::FabType::singlevalued != flags[mfi].getType(tileBox)) { continue;}
-
-        auto const& t  = flags.const_array(mfi);
-
-        auto const& vf = vfrac.const_array(mfi);
-        auto const& qv = m_qval.array(mfi);
-
-        auto const& bc = bndCentroid.const_array(mfi);
-        auto const& bn = bndNormal.const_array(mfi);
-
-        EBWallModel wm = m_wm;
-        // Only the thread of fluid node x writes (x, n) and (x + c_n, n): no races.
-        ro.eval(tileBox, rd, [=] AMREX_GPU_DEVICE (amrex::IntVect iv) noexcept -> RT
-        {
-            // track for diag
-            amrex::Long nlinks = 0, nfallback = 0, nclamp = 0;
-
-            // define whether x is solid node and src are 
-            // neighboring fluid cells. Or x is fluid node and src is solid.
-            if (t(iv).isSingleValued()){
-
-                bool linkSolid = false;
-                if (ebIsSolid(vf(iv))) {
-                    // links attach to fluid nodes
-                    linkSolid = false;
-                }
-                else {
-                    // links attach to solid nodes
-                    linkSolid = true;
-                }
-
-                for (int n = 1; n < LatticeTag::Q; ++n) {
-                    const amrex::IntVect cn{AMREX_D_DECL(LatticeTag::cx(n),
-                                                         LatticeTag::cy(n),
-                                                         LatticeTag::cz(n))};
-
-                    // check src matches link (solid==solid or fluid==fluid)
-                    const amrex::IntVect src = iv + cn;
-                    if (ebIsSolid(vf(src)) != linkSolid) { continue; }
-
-                    ++nlinks;
-
-                    if (wm == EBWallModel::Halfway) {
-                        qv(iv, n) = amrex::Real(0.5);
-                    }
-                    else if (wm == EBWallModel::Bouzidi){
-
-                        amrex::Real q =  planeQ(linkSolid, bc, bn, iv, cn, nclamp);
-                    
-                        // check if interpolation will run into another solid wall
-                        // at x-c. If so, fallback to halfway bounceback
-                        if (q < amrex::Real(0.5)) {
-                            const amrex::IntVect xinv = iv - cn;
-                            if (ebIsSolid(vf(xinv))) {
-                                q = amrex::Real(0.5);
-                                ++nfallback;
-                            }
-                        }
-                        qv(iv, n) = q;
-                    }
-                }
-            }
-            return {nlinks, nfallback, nclamp};
-        });
-    }
-
-    auto const hv = rd.value(ro);
-    amrex::Long nLinks    = amrex::get<0>(hv);
-    amrex::Long nFallback = amrex::get<1>(hv);
-    amrex::Long nClamp    = amrex::get<2>(hv);
-    amrex::ParallelAllReduce::Sum(nLinks, amrex::ParallelContext::CommunicatorSub());
-    amrex::ParallelAllReduce::Sum(nFallback, amrex::ParallelContext::CommunicatorSub());
-
-    int numSolidCells;
-    // print out EB diagnostics
     amrex::Print() << "Embedded boundary (" << ebWallModelName(m_wm) << "): "
-                   << numSolidCells << " solid cells, "
-                   << nLinks << " wall links";
-
-    if (nFallback > 0 || nClamp > 0) {
-        amrex::Print() << " (" << nFallback << " q < 1/2 links without a second fluid node use q=1/2)";
-        amrex::Print() << " (" << nClamp << " links which fell outside q-range (0-1). reverted to q=1/2";
+                   << ebNumSolidCells(*m_EBfactory) << " solid cells, "
+                   << st.nLinks << " wall links";
+    if (st.nFallback > 0) {
+        amrex::Print() << ", " << st.nFallback << " q < 1/2 links without a second fluid node use q = 1/2";
+    }
+    if (st.nClamp > 0) {
+        amrex::Print() << ", " << st.nClamp << " links without a usable plane crossing use q = 1/2";
     }
     amrex::Print() << "\n";
-
-
 }
 #endif
 
