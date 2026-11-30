@@ -6,9 +6,15 @@
 #define MUPHFASA_COLLISION_H
 
 #include <AMReX_Array.H>
+#include <AMReX_Config.H>
 #include <AMReX_GpuQualifiers.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_REAL.H>
+
+#ifdef AMREX_USE_EB
+#include <AMReX_EBCellFlag.H>
+#include <AMReX_FabArray.H>
+#endif
 
 namespace muphfasa {
 
@@ -159,6 +165,40 @@ void pullCollideFusedMF(const amrex::MultiFab& fin_mf,
                        amrex::Real omega,
                        amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& F);
 
+#ifdef AMREX_USE_EB
+// EB variants of the fused kernels. `type` is EBMask::type(): covered cells
+// are solid nodes and are skipped, so the solid cells of fout keep whatever
+// they held. Regular and singlevalued (boundary) cells are fluid.
+template <typename LatticeTag, typename CollisionModel>
+void pullCollideFusedArr(const amrex::Box& box,
+                    amrex::Array4<const amrex::Real> const& fstar_in_arr,
+                    amrex::Array4<amrex::Real> const& fstar_out_arr,
+                    amrex::Array4<amrex::EBCellFlag const> const& type,
+                    amrex::Array4<amrex::Real const> const& vfrac,
+                    amrex::Real omega);
+
+template <typename LatticeTag, typename CollisionModel>
+void pullCollideFusedArr(const amrex::Box& box,
+                    amrex::Array4<const amrex::Real> const& fstar_in_arr,
+                    amrex::Array4<amrex::Real> const& fstar_out_arr,
+                    amrex::Array4<amrex::EBCellFlag const> const& type,
+                    amrex::Array4<amrex::Real const> const& vfrac,
+                    amrex::Real omega,
+                    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& F);
+
+template <typename LatticeTag, typename CollisionModel>
+void pullCollideFusedMF(const amrex::MultiFab& fin_mf,
+                       amrex::MultiFab& fout_mf,
+                       const amrex::EBFArrayBoxFactory& factory,
+                       amrex::Real omega);
+
+template <typename LatticeTag, typename CollisionModel>
+void pullCollideFusedMF(const amrex::MultiFab& fin_mf,
+                       amrex::MultiFab& fout_mf,
+                       const amrex::EBFArrayBoxFactory& factory,
+                       amrex::Real omega,
+                       amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& F);
+#endif // AMREX_USE_EB
 
 } // namespace muphfasa
 
