@@ -1,0 +1,73 @@
+# Regression test: body-force-driven Poiseuille flow in a channel bounded by
+# EMBEDDED-BOUNDARY walls (2-D planar analogue of the 3-D pipe in inputs3d).
+# See EBFunc.cpp (walls at eb.wall_lo / eb.wall_hi), README.md and
+# test_pipe_poiseuille.cpp.
+#
+# Periodic in x, EB walls at y = 0.07 and y = 0.96 (domain faces are NoSlip,
+# but the EB has priority over domain BCs, so the EB walls own the flow).
+# Analytic steady profile (lattice/index units, y = j + 1/2 at cell centres,
+# a = 1.4, b = 19.2 in index units here):
+#   u(y) = F/(2 nu) (y - a)(b - y),   U_max = F (b-a)^2 / (8 nu)
+# With tau = 0.8 (nu_lat = 0.1) and F_lat = 1.25e-4: U_max = 0.0495 (Ma ~ 0.086).
+# Wall fractions: q = 0.1 on the lower-wall links, q = 0.7 on the upper-wall
+# links (both Bouzidi branches are exercised; see README.md).
+
+# ── Grid ──────────────────────────────────────────────────────────────────
+grid.ncells      = 4 20      # Nx Ny; dx = 0.05 in both directions
+grid.max_grid_size = 32
+grid.n_ghost     = 1
+
+# ── Simulation ─────────────────────────────────────────────────────────────
+# H = b - a = 17.8 cells, H^2/nu_lat = 3168; 8000 = 2.5 H^2/nu_lat, so the
+# slowest mode (exp(-pi^2 nu t/H^2)) is down to ~2e-11.
+sim.max_step     = 8000
+sim.stop_time    = -1.0
+
+# ── LBM ────────────────────────────────────────────────────────────────────
+lbm.lattice_type = D2Q9
+lbm.tau          = 0.8       # nu_lat = 0.1
+
+# ── Physical units ─────────────────────────────────────────────────────────
+# ref_length = 1 spans N_ref = 20 cells -> dx = 0.05, dt = u_lat dx = 0.005;
+# with Re = 20, u_lat = nu_lat Re dx = 0.1.
+units.ref_length    = 1.0
+units.ref_velocity  = 1.0
+units.ref_density   = 1.0
+units.Re            = 20.0
+
+# ── Body force ─────────────────────────────────────────────────────────────
+# F_lat = a dt^2/dx = 0.25 * 0.005^2/0.05 = 1.25e-4.
+forcing.accel = 0.25 0.0
+
+# ── Boundary conditions ────────────────────────────────────────────────────
+# EB priority: fillEB runs after the physical-BC fill, so the EB walls at
+# y = 0.07/0.96 win over these domain-face BCs.
+bc.lo_type = Periodic  NoSlip
+bc.hi_type = Periodic  NoSlip
+
+# ── Geometry ───────────────────────────────────────────────────────────────
+geometry.use_eb  = 1
+geometry.prob_lo = 0.0  0.0
+geometry.prob_hi = 0.2  1.0
+
+# Channel walls (physical y). In index units: 1.4 and 19.2, i.e. the lower
+# wall cuts the link between cell centres 1.5 and 0.5 at q = 0.1 and the upper
+# wall cuts the link between 18.5 and 19.5 at q = 0.7.
+eb.wall_lo = 0.07
+eb.wall_hi = 0.96
+
+# ── Output ─────────────────────────────────────────────────────────────────
+amr.plot_int        = 4000
+amr.chk_int         = 8001
+amr.plot_file       = plt
+amr.check_file      = chk
+
+# ── test_pipe_poiseuille.cpp ───────────────────────────────────────────────
+# Tolerances are ~3x the measured errors (see README.md). Measured (bouzidi,
+# 8000 steps): max_rel 4.4e-3, l2 3.2e-3, trans 1e-14, flow 1.2e-3, drift 2e-7.
+# Command-line overrides work too, e.g. eb.wall_model=halfway.
+test.max_rel_err    = 1.5e-2
+test.l2_rel_err     = 1.0e-2
+test.max_transverse = 1.0e-8
+test.flow_rel_err   = 5.0e-3
+test.steady_tol     = 1.0e-5
