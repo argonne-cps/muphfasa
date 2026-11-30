@@ -64,7 +64,7 @@ public:
     amrex::Real omega() const noexcept override { return m_omega; }
     const UnitConverter& units() const noexcept override { return *m_units; }
     const amrex::Geometry& geom() const noexcept override { return m_geom; }
-    const amrex::EBFArrayBoxFactory EBFactory() const noexcept override { return m_geometry_handler->EBFactory();}
+    const amrex::EBFArrayBoxFactory& EBFactory() const noexcept override { return m_geom_handler->EBFactory();}
 
 private:
     // ── Input and unit conversion ─────────────────────────────────────────

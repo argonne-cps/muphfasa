@@ -17,6 +17,7 @@
 
 #ifdef AMREX_USE_EB
 #include <AMReX_EBFabFactory.H>
+#include <AMReX_MultiCutFab.H>
 #endif
 
 #include <memory>
@@ -53,6 +54,8 @@ public:
     bool hasEBFactory() const noexcept { return m_EBfactory != nullptr; }
     const amrex::MultiCutFab& qval() const noexcept { return m_qval; }
 
+    const EBWallModel& wallModel() const noexcept { return m_wm; }
+
     void setSolid(amrex::MultiFab& mf, amrex::Real val) const;
     void zeroSolid(amrex::MultiFab& mf) const { setSolid(mf, amrex::Real(0.0)); }
 #endif
@@ -69,6 +72,8 @@ private:
     amrex::BoxArray            m_ba;
     amrex::DistributionMapping m_dm;
 #ifdef AMREX_USE_EB
+
+    EBWallModel m_wm;
     // After buildBoxArray(): build the EB factory at EBSupport::full with
     // `nghost` ghost layers 
     void buildEBFactory();

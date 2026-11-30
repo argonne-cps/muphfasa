@@ -24,6 +24,12 @@
 
 #ifdef AMREX_USE_EB
 
+#include "Geometry/GeometryHandler.H"
+
+#include <AMReX_EBFabFactory.H>
+#include <AMReX_MultiCutFab.H>
+#include <AMReX_EBCellFlag.H>
+
 #include <AMReX_Gpu.H>
 #include <AMReX_MFIter.H>
 #include <AMReX_MultiFab.H>
@@ -35,18 +41,18 @@ namespace muphfasa {
 // Fill the solid-node populations that streaming will pull. Must run after
 // FillBoundary and the physical-boundary fill.
 template <typename LatticeTag>
-void fillEB(amrex::MultiFab& f, const GeometryHandler<LatticeTag>& geom_handler)
+void fillEB(amrex::MultiFab& f, 
+            const amrex::EBFArrayBoxFactory& factory, 
+            const amrex::MultiCutFab& qval)
 {
-    const amrex::EBFArrayBoxFactory& factory = geom_handler.EBFactory();
-    const amrex::MultiCutFab& qval = geom_handler.qval();
+    const amrex::FabArray<amrex::EBCellFlagFab>& type = factory.getMultiEBCellFlagFab();
 
     BL_PROFILE("fillEB");
     for (amrex::MFIter mfi(f, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
         const amrex::Box tileBox = mfi.tilebox();
 
         // get type of box
-        auto const type = factory.getMultiEBCellFlagFab()
-        amrex::FabType fabtype = type.getType(tileBox);
+        amrex::FabType fabtype = type[mfi].getType(tileBox);
 
         // only fill singlevalued boxes
         if (fabtype == amrex::FabType::singlevalued) {
@@ -62,7 +68,7 @@ void fillEB(amrex::MultiFab& f, const GeometryHandler<LatticeTag>& geom_handler)
                     const amrex::Real q = qv(iv, n);
                     // neg q not on boundary
                     if (q < amrex::Real(0.0)) { continue; }
-                    cont amrex::IntVect c{AMREX_D_DECL(LatticeTag::cx(n),
+                    const amrex::IntVect cn{AMREX_D_DECL(LatticeTag::cx(n),
                                                        LatticeTag::cy(n),
                                                        LatticeTag::cz(n))};
 
@@ -71,15 +77,15 @@ void fillEB(amrex::MultiFab& f, const GeometryHandler<LatticeTag>& geom_handler)
                     // q < 1/2: iv is boundary-fluid cell. Fill (iv+c)
                     // interp from interior fluid cell (iv-c)
                     if (q < amrex::Real(0.5)) {
-                        arr(iv+c, opp_n) = amrex::Real(2.0) * q * arr(iv, n)
-                                         + (amrex::Real(1.0) - amrex::Real(2.0) * q) * arr(iv-c, n);
+                        arr(iv+cn, opp_n) = amrex::Real(2.0) * q * arr(iv, n)
+                                         + (amrex::Real(1.0) - amrex::Real(2.0) * q) * arr(iv-cn, n);
 
                     // q > 1/2: iv is solid cell. Fill (iv)
                     // interp from boundary-fluid cell (iv-c)
                     } else {
                         const amrex::Real inv2q = amrex::Real(1.0) / (amrex::Real(2.0) * q);
-                        arr(iv, opp_n) = inv2q * arr(iv-c) 
-                                       + (amrex::Real(1.0) - inv2q) * arr(iv-c, opp);
+                        arr(iv, opp_n) = inv2q * arr(iv-cn) 
+                                       + (amrex::Real(1.0) - inv2q) * arr(iv-cn, opp_n);
                     }
                 }
             });
@@ -98,28 +104,29 @@ amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> ebMomentumExchange(const amrex::Mul
 
     const amrex::EBFArrayBoxFactory& factory = geom_handler.EBFactory();
     const amrex::MultiCutFab& qval = geom_handler.qval();
+    const auto& type = factory.getMultiEBCellFlagFab();
 
     amrex::ReduceOps<amrex::ReduceOpSum, amrex::ReduceOpSum, amrex::ReduceOpSum> ro;
     amrex::ReduceData<amrex::Real, amrex::Real, amrex::Real> rd(ro);
     using RT = typename decltype(rd)::Type;
     for (amrex::MFIter mfi(f); mfi.isValid(); ++mfi) {
-        auto const type = factory.getMultiEBCellFlagFab()
-        amrex::FabType fabtype = type.getType(tileBox);
+        const auto tileBox = mfi.validbox();
+        amrex::FabType fabtype = type[mfi].getType(tileBox);
 
         // only reduce singlevalued boxes
-        if (fabtype != amrex::FabType::singlevalued) { continue };
+        if (fabtype != amrex::FabType::singlevalued) { continue; };
 
         auto const& arr = f.const_array(mfi);
         auto const& t   = type.const_array(mfi);
         auto const& qv  = qval.const_array(mfi);
 
-        ro.eval(mfi.validbox(), rd, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept -> RT
+        ro.eval(tileBox, rd, [=] AMREX_GPU_DEVICE (int i, int j, int k) noexcept -> RT
         {
             amrex::Real F[3] = {0, 0, 0};
             // reduce over cut cells
             if (t(i, j, k).isSingleValued()) {
                 for (int n = 1; n < LatticeTag::Q; ++n) {
-                    const amrex::Real q = qv(iv, n);
+                    const amrex::Real q = qv(i, j, k, n);
                     // neg q not on boundary
                     if (q < amrex::Real(0.0)) { continue; }
 

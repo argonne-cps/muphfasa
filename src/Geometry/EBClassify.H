@@ -43,6 +43,7 @@
 #include <AMReX.H>
 #include <AMReX_GpuQualifiers.H>
 #include <AMReX_REAL.H>
+#include <AMReX_Array.H>
 
 #include <string>
 

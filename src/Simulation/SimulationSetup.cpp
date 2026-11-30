@@ -313,7 +313,7 @@ void SimulationImpl<LatticeTag, CollisionModel>::fillGhostCells()
     // ghost cells that are EB-solid; it writes only solid cells and reads
     // fluid cells (including BC-filled ghosts).
 #ifdef AMREX_USE_EB
-    if (m_geom_handler->hasEB()) { fillEB<LatticeTag>(m_fin, *m_geom_handler); }
+    if (m_geom_handler->hasEB()) { fillEB<LatticeTag>(m_fin, m_geom_handler->EBFactory(), m_geom_handler->qval()); }
 #endif
 
     // sync for profiling

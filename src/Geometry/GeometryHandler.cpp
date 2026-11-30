@@ -56,6 +56,14 @@ GeometryHandler<LatticeTag>::GeometryHandler(const InputParser& params)
     }
 
     m_geom.define(domain, real_box, amrex::CoordSys::cartesian, is_periodic);
+
+    
+#ifdef AMREX_USE_EB
+    // define wall model
+    // embedded boundary: node types (vfrac center rule) and Bouzidi q interp 
+    m_wm = ebParseWallModel(params.ebWallModel());
+#endif 
+
 }
 
 template <typename LatticeTag>
@@ -70,14 +78,11 @@ void GeometryHandler<LatticeTag>::initEB()
     // build factory
     buildEBFactory<LatticeTag>();
 
-    // embedded boundary: node types (vfrac center rule) and Bouzidi q per link
-    const EBWallModel wm = ebParseWallModel(m_params.ebWallModel());
-
     // init qval with cell flag
     m_qval.define(m_ba, m_dm, 1, LatticeTag::nGhost, m_EBfactory->getMultiEBCellFlagFab());
 
     // fill qval
-    fillQ<LatticeTag>(wm);
+    fillQ<LatticeTag>(m_wm);
 
 #else
     amrex::Abort(
@@ -127,11 +132,15 @@ void GeometryHandler<LatticeTag>::setSolid(amrex::MultiFab& mf, amrex::Real val)
     const auto vfrac = m_EBfactory->getVolFrac();
 
     for (amrex::MFIter mfi(mf); mfi.isValid(); ++mfi) {
+        // skip over fully fluid boxes
+        const auto bx = mfi.validbox();
+        if (amrex::FabType::regular == flag[mfi].getType(bx)) { continue;}
+
         auto const& t = flag.const_array(mfi);
         auto const& vf = vfrac.const_array(mfi);
 
         auto const& a = mf.array(mfi);
-        amrex::ParallelFor(mfi.validbox(), ncomp, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) noexcept
+        amrex::ParallelFor(bx, ncomp, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) noexcept
         {
             if (t(i, j, k).isCovered()) { a(i, j, k, n) = val; }
             else if (t(i, j, k).isSingleValued() && ebIsSolid(vf(i,j,k))) { a(i, j, k, n) = val; }
@@ -192,7 +201,7 @@ void GeometryHandler<LatticeTag>::fillQ(EBWallModel wm)
                                                      LatticeTag::cy(n),
                                                      LatticeTag::cz(n))};
 
-                const amrex::IntVect src = iv + c;
+                const amrex::IntVect src = iv + cn;
                 if (ebIsSolid(vf(src)) != linkSolid) { continue; }
 
                 ++nlinks;
@@ -216,7 +225,7 @@ void GeometryHandler<LatticeTag>::fillQ(EBWallModel wm)
                     qv(iv, n) = q;
                 }
             }
-            return {nlinks, nfallback, nclamp, nBound};
+            return {nlinks, nfallback, nclamp};
         });
     }
 

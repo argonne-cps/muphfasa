@@ -38,6 +38,7 @@ public:
     virtual amrex::Real omega() const noexcept = 0;
     virtual const UnitConverter& units() const noexcept = 0;
     virtual const amrex::Geometry& geom() const noexcept = 0;
+    virtual const amrex::EBFArrayBoxFactory& EBFactory() const noexcept = 0;
 };
 
 } // namespace muphfasa

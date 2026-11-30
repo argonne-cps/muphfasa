@@ -8,7 +8,10 @@
 #include "LatticeDescriptor.H"
 #include "Macroscopic.H"
 
+#ifdef AMREX_USE_EB
 #include "Geometry/EBClassify.H"
+#include "Geometry/GeometryHandler.H"
+#endif
 
 #include <AMReX_BLProfiler.H>
 #include <AMReX_GpuLaunch.H>
@@ -281,7 +284,7 @@ void pullCollideFusedArr(const amrex::Box& box,
 {
     amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
         if (type(i, j, k).isCovered()) { return; }
-        else if (type(i, j, k).isSingleValued() && ebIsSolid(vrfac(i,j,k))) { return; }
+        else if (type(i, j, k).isSingleValued() && ebIsSolid(vfrac(i,j,k))) { return; }
         pullCollideFusedCell<LatticeTag, CollisionModel>(i, j, k, fstar_in_arr, fstar_out_arr, omega);
     });
 }
@@ -297,7 +300,7 @@ void pullCollideFusedArr(const amrex::Box& box,
 {
     amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
         if (type(i, j, k).isCovered()) { return; }
-        else if (type(i, j, k).isSingleValued() && ebIsSolid(vrfac(i,j,k))) { return; }
+        else if (type(i, j, k).isSingleValued() && ebIsSolid(vfrac(i,j,k))) { return; }
         pullCollideFusedCell<LatticeTag, CollisionModel>(i, j, k, fstar_in_arr, fstar_out_arr, omega, F);
     });
 }
@@ -369,38 +372,38 @@ void pullCollideFusedMF(const amrex::MultiFab&       fin_mf,
     #ifdef _OPENMP
     #pragma omp parallel
     #endif
+    auto const& type = factory.getMultiEBCellFlagFab();
+    auto const& volfrac = factory.getVolFrac();
+
     for (amrex::MFIter mfi(fin_mf, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
         const amrex::Box tileBox = mfi.tilebox();
         amrex::Array4<amrex::Real const> const& fstar_in_arr = fin_mf[mfi].const_array();
         amrex::Array4<amrex::Real> const& fstar_out_arr = fout_mf[mfi].array();
 
-        auto const type = factory.getMultiEBCellFlagFab()
-        amrex::FabType fabtype = type.getType(tileBox);
+        amrex::FabType fabtype = type[mfi].getType(tileBox);
         if (fabtype == amrex::FabType::regular){
             pullCollideFusedArr<LatticeTag, CollisionModel>(tileBox, fstar_in_arr, fstar_out_arr, omega);
         }
         else if (fabtype == amrex::FabType::singlevalued){
             amrex::Array4<amrex::EBCellFlag const> const& tp = type.const_array(mfi);
-            amrex::Array4<amrex::Real const> const& vfrac = factory.getVolFrac(mfi);
+            amrex::Array4<amrex::Real const> const& vfrac = volfrac.const_array(mfi);
 
             pullCollideFusedArr<LatticeTag, CollisionModel>(tileBox, fstar_in_arr, fstar_out_arr, tp, vfrac, omega);
         }
         else if (fabtype == amrex::FabType::covered){
-            //skip
-            return;
+            continue;
         }
         else {
-            amrex::Abort("Fabtype is either unknown or multivalued. If multivalued, resolution should be increased.")
+            amrex::Abort("Fabtype is either unknown or multivalued. If multivalued, resolution should be increased.");
         }
     }
-
     amrex::Gpu::streamSynchronize();
 }
 
 template <typename LatticeTag, typename CollisionModel>
 void pullCollideFusedMF(const amrex::MultiFab&       fin_mf,
                        amrex::MultiFab& fout_mf,
-                       const amrex::FabArray<amrex::EBCellFlagFab>& type,
+                       const amrex::EBFArrayBoxFactory& factory,
                        amrex::Real     omega,
                        amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& F)
 {
@@ -409,19 +412,21 @@ void pullCollideFusedMF(const amrex::MultiFab&       fin_mf,
     #ifdef _OPENMP
     #pragma omp parallel
     #endif
+    auto const& type = factory.getMultiEBCellFlagFab();
+    auto const& volfrac = factory.getVolFrac();
+
     for (amrex::MFIter mfi(fin_mf, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
         const amrex::Box tileBox = mfi.tilebox();
         amrex::Array4<amrex::Real const> const& fstar_in_arr = fin_mf[mfi].const_array();
         amrex::Array4<amrex::Real> const& fstar_out_arr = fout_mf[mfi].array();
 
-        auto const type = factory.getMultiEBCellFlagFab()
-        amrex::FabType fabtype = type.getType(tileBox);
+        amrex::FabType fabtype = type[mfi].getType(tileBox);
         if (fabtype == amrex::FabType::regular){
             pullCollideFusedArr<LatticeTag, CollisionModel>(tileBox, fstar_in_arr, fstar_out_arr, omega, F);
         }
         else if (fabtype == amrex::FabType::singlevalued){
             amrex::Array4<amrex::EBCellFlag const> const& tp = type.const_array(mfi);
-            amrex::Array4<amrex::Real const> const& vfrac = factory.getVolFrac(mfi);
+            amrex::Array4<amrex::Real const> const& vfrac = volfrac.const_array(mfi);
 
             pullCollideFusedArr<LatticeTag, CollisionModel>(tileBox, fstar_in_arr, fstar_out_arr, tp, vfrac, omega, F);
         }
@@ -430,8 +435,9 @@ void pullCollideFusedMF(const amrex::MultiFab&       fin_mf,
             return;
         }
         else {
-            amrex::Abort("Fabtype is either unknown or multivalued. If multivalued, resolution should be increased.")
+            amrex::Abort("Fabtype is either unknown or multivalued. If multivalued, resolution should be increased.");
         }
+    }
     amrex::Gpu::streamSynchronize();
 }
 #endif // AMREX_USE_EB
@@ -495,10 +501,10 @@ template void pullCollideFusedMF<D3Q27,BGK>(const amrex::MultiFab&, amrex::Multi
 
 #ifdef AMREX_USE_EB
 #define MUPHFASA_INSTANTIATE_EB_PULL_COLLIDE(LAT) \
-template void pullCollideFusedArr<LAT,BGK>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&, amrex::Array4<amrex::EBCellFlag const> const&, amrex::Real); \
-template void pullCollideFusedArr<LAT,BGK>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&, amrex::Array4<amrex::EBCellFlag const> const&, amrex::Real, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&); \
-template void pullCollideFusedMF<LAT,BGK>(const amrex::MultiFab&, amrex::MultiFab&, const amrex::FabArray<amrex::EBCellFlagFab>&, amrex::Real); \
-template void pullCollideFusedMF<LAT,BGK>(const amrex::MultiFab&, amrex::MultiFab&, const amrex::FabArray<amrex::EBCellFlagFab>&, amrex::Real, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);
+template void pullCollideFusedArr<LAT,BGK>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&, amrex::Array4<amrex::EBCellFlag const> const&, amrex::Array4<const amrex::Real> const&, amrex::Real); \
+template void pullCollideFusedArr<LAT,BGK>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&, amrex::Array4<amrex::EBCellFlag const> const&, amrex::Array4<const amrex::Real> const&, amrex::Real, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&); \
+template void pullCollideFusedMF<LAT,BGK>(const amrex::MultiFab&, amrex::MultiFab&, const amrex::EBFArrayBoxFactory&, amrex::Real); \
+template void pullCollideFusedMF<LAT,BGK>(const amrex::MultiFab&, amrex::MultiFab&, const amrex::EBFArrayBoxFactory&, amrex::Real, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);
 
 #if (AMREX_SPACEDIM == 2)
 MUPHFASA_INSTANTIATE_EB_PULL_COLLIDE(D2Q9)
