@@ -325,8 +325,9 @@ void SimulationImpl<LatticeTag, CollisionModel>::buildBCManager()
                 bc_manager.setFaceDensity(dir, bound, rhoWall);
                 amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> zero{AMREX_D_DECL(0.,0.,0.)};
                 bc_manager.setFaceVel(dir, bound, zero);
-            } else if (name == "Inflow") {
+            } else if (name == "Inflow" || name == "InflowParabolic") {
                 // reuses the reference density as rho_in; see InputParser::Uinflow()
+                // (InflowParabolic: bc.<face>_Uin is the peak velocity)
                 bc_manager.setFaceDensity(dir, bound, rhoWall);
                 if (bound == -1)
                     bc_manager.setFaceVel(dir, bound, Uin[2*dir]);
