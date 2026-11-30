@@ -96,8 +96,8 @@ private:
     static constexpr int kMacroGhost = 1;
 
     // ── Boundary conditions ───────────────────────────────────────────────
-    // BCManager set once at setup, used to set m_phys_bc
-    using PhysBCFunctType = amrex::PhysBCFunct<amrex::GpuBndryFuncFab<BCManager<LatticeTag>>>;
+    // LatBCManager set once at setup, used to set m_phys_bc
+    using PhysBCFunctType = amrex::PhysBCFunct<amrex::GpuBndryFuncFab<LatBCManager<LatticeTag>>>;
     std::unique_ptr<PhysBCFunctType> m_phys_bc;
     // Outside-domain ghost fill for m_rho / m_vel (lattice units), see MacroBCManager
     using MacroBCFunctType = amrex::PhysBCFunct<amrex::GpuBndryFuncFab<MacroBCManager>>;

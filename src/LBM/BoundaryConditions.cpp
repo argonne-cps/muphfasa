@@ -1,7 +1,7 @@
-// BoundaryConditions.cpp — Explicit instantiations and resolveBC impl.
+// BoundaryConditions.cpp — BC name parsing, edge/corner resolution (resolveBC)
+// and the resolved table shared by the BC managers.
 
 #include "BoundaryConditions.H"
-#include "LatticeDescriptor.H"
 
 namespace muphfasa {
 
@@ -149,19 +149,5 @@ ResolvedTable resolveFaceTable(
     }
     return table;
 }
-
-template <typename LatticeTag>
-void BCManager<LatticeTag>::finalize()
-{
-    m_resolved = resolveFaceTable(m_face_bc, m_face_rho_wall, m_face_vel);
-}
-
-#if (AMREX_SPACEDIM == 2)
-template class BCManager<D2Q9>;
-#else
-template class BCManager<D3Q15>;
-template class BCManager<D3Q19>;
-template class BCManager<D3Q27>;
-#endif
 
 } // namespace muphfasa

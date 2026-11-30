@@ -1,8 +1,14 @@
-// BoundaryConditions.H — BCManager<LatticeTag>: the GPU-callable functor
-// plugged into amrex::PhysBCFunct<amrex::GpuBndryFuncFab<...>> that fills
-// ghost cells for the LBM distribution MultiFab.
+// BoundaryConditions.H — ghost-cell fills for the physical (non-periodic)
+// domain boundaries, as GPU-callable functors for
+// amrex::PhysBCFunct<amrex::GpuBndryFuncFab<...>>.
 //
-// Ghost population rule: for ghost g, population n is needed iff g + c_n is
+//   BCManager                 shared base: per-face BC type / rho / U, the
+//                             resolved table for faces, edges and corners, and
+//                             the lookup from a ghost cell to its resolved BC
+//   LatBCManager<LatticeTag>  the LBM distribution MultiFab (lattice kernels)
+//   MacroBCManager            the macroscopic fields rho, u (BCTypes/MacroKernels.H)
+//
+// Lattice ghost population rule: for ghost g, population n is needed iff g + c_n is
 // inside geom.Domain(); source cell is g + c_n; BounceBack: f(g,n)=f(src,opp)+contrib,
 // Outflow: f(g,n)=f(src,n), PressureOutlet: anti-bounce-back at fixed density.
 // This covers faces, edges, and corners uniformly
@@ -12,9 +18,8 @@
 // rho/U are averaged over faces of the winning type only. Inflow, Outflow and
 // PressureOutlet meeting at one edge/corner (any two of them) aborts.
 //
-// MacroBCManager is the same machinery for the macroscopic fields (rho, u):
-// same face types, priority and resolved table, with the per-type rules in
-// BCTypes/MacroKernels.H.
+// The managers are copied by value into device kernels, so the base class has
+// no virtual functions: each derived class supplies its own operator().
 
 #ifndef MUPHFASA_BOUNDARY_CONDITIONS_H
 #define MUPHFASA_BOUNDARY_CONDITIONS_H
@@ -117,7 +122,7 @@ bool hasConflictingBC(const amrex::Vector<lbmBCtype>& face_types) noexcept;
 using ResolvedTable = amrex::GpuArray<ResolvedFaceBC, detail::numCodes()>;
 
 // Resolve every ghost class (code) from the per-face BCs with resolveBC.
-// Purely periodic classes stay Periodic. Shared by BCManager and MacroBCManager.
+// Purely periodic classes stay Periodic. Used by BCManager::finalize().
 ResolvedTable resolveFaceTable(
     const amrex::GpuArray<lbmBCtype, 2 * AMREX_SPACEDIM>& face_bc,
     const amrex::GpuArray<amrex::Real, 2 * AMREX_SPACEDIM>& face_rho,
@@ -141,12 +146,51 @@ amrex::IntVect boundaryCode(const amrex::IntVect& iv, amrex::GeometryData const&
 }
 } // namespace detail
 
-template <typename LatticeTag>
+// Shared base: per-face BC description and the table resolving every ghost
+// class (face, edge, corner) to a single BC. Set the faces, call finalize(),
+// then pass a derived manager to GpuBndryFuncFab.
 class BCManager
 {
 public:
     BCManager() { m_face_bc.fill(lbmBCtype::Periodic); }
 
+    void setFaceBC(int dir, int bound, lbmBCtype kind) {
+        m_face_bc[faceIndex(dir, bound)] = kind;
+    }
+    void setFaceDensity(int dir, int bound, amrex::Real rho) {
+        m_face_rho[faceIndex(dir, bound)] = rho;
+    }
+    void setFaceVel(int dir, int bound, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> U) {
+        m_face_vel[faceIndex(dir, bound)] = U;
+    }
+
+    // Must be called after all setFace* and before use on device
+    void finalize() { m_resolved = resolveFaceTable(m_face_bc, m_face_rho, m_face_vel); }
+
+protected:
+    // Resolved BC for the ghost at iv, with its position code relative to the
+    // domain; nullptr for periodic-only ghosts (FillBoundary filled them).
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    const ResolvedFaceBC* resolve(const amrex::IntVect& iv, amrex::GeometryData const& geom,
+                                  amrex::IntVect& code) const noexcept
+    {
+        code = detail::boundaryCode(iv, geom);
+        if (code == amrex::IntVect::TheZeroVector()) { return nullptr; }
+        const ResolvedFaceBC& rbc = m_resolved[detail::ghostClass(code)];
+        return (rbc.type == lbmBCtype::Periodic) ? nullptr : &rbc;
+    }
+
+    amrex::GpuArray<lbmBCtype, 2 * AMREX_SPACEDIM> m_face_bc{};
+    amrex::GpuArray<amrex::Real, 2 * AMREX_SPACEDIM> m_face_rho{};
+    amrex::GpuArray<amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>, 2 * AMREX_SPACEDIM> m_face_vel{};
+    ResolvedTable m_resolved{};
+};
+
+// Ghost fill for the LBM distribution functions: the lattice BC kernels.
+template <typename LatticeTag>
+class LatBCManager : public BCManager
+{
+public:
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     void operator()(const amrex::IntVect& iv,
                      amrex::Array4<amrex::Real> const& dest,
@@ -160,65 +204,35 @@ public:
     {
         amrex::ignore_unused(dcomp, numcomp, time, bcr, bcomp, orig_comp);
 
+        amrex::IntVect code;
+        const ResolvedFaceBC* rbc = resolve(iv, geom, code);
+        if (rbc == nullptr) { return; }
         const amrex::Box& domain = geom.Domain();
-        const amrex::IntVect code = detail::boundaryCode(iv, geom);
 
-        // All zero => periodic-only ghost, already filled by FillBoundary
-        if (code == amrex::IntVect::TheZeroVector()) return;
-
-        const ResolvedFaceBC& rbc = m_resolved[detail::ghostClass(code)];
-
-        // Periodic entries are never used (FillBoundary handled them) but
-        // may appear in the resolved table for debugging — just return.
-        if (rbc.type == lbmBCtype::Periodic) return;
-
-        switch (rbc.type) {
+        switch (rbc->type) {
             case lbmBCtype::MovingWall:
-                MovingWallKernel<LatticeTag>::apply(iv, dest, domain, rbc.rho, rbc.U);
+                MovingWallKernel<LatticeTag>::apply(iv, dest, domain, rbc->rho, rbc->U);
                 break;
             case lbmBCtype::NoSlip:
                 NoSlipKernel<LatticeTag>::apply(iv, dest, domain);
                 break;
             case lbmBCtype::Inflow:
-                InflowKernel<LatticeTag>::apply(iv, dest, domain, rbc.rho, rbc.U);
+                InflowKernel<LatticeTag>::apply(iv, dest, domain, rbc->rho, rbc->U);
                 break;
             case lbmBCtype::Outflow:
                 OutflowKernel<LatticeTag>::apply(iv, dest, domain);
                 break;
             case lbmBCtype::PressureOutlet:
-                PressureOutletKernel<LatticeTag>::apply(iv, dest, domain, rbc.rho);
+                PressureOutletKernel<LatticeTag>::apply(iv, dest, domain, rbc->rho);
                 break;
-            case lbmBCtype::Periodic:
-                return;
             default:
-                amrex::Abort("BCManager: unrecognized lbmBCtype");
+                amrex::Abort("LatBCManager: unrecognized lbmBCtype");
                 break;
         }
     }
-
-    void setFaceBC(int dir, int bound, lbmBCtype kind) {
-        m_face_bc[faceIndex(dir, bound)] = kind;
-    }
-    void setFaceDensity(int dir, int bound, amrex::Real rho) {
-        m_face_rho_wall[faceIndex(dir, bound)] = rho;
-    }
-    void setFaceVel(int dir, int bound, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> Uwall) {
-        m_face_vel[faceIndex(dir, bound)] = Uwall;
-    }
-
-    // Must be called after all setFace* and before use on device
-    void finalize();
-
-private:
-    amrex::GpuArray<lbmBCtype, 2 * AMREX_SPACEDIM> m_face_bc{};
-    amrex::GpuArray<amrex::Real, 2 * AMREX_SPACEDIM> m_face_rho_wall{};
-    amrex::GpuArray<amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>, 2 * AMREX_SPACEDIM> m_face_vel{};
-    ResolvedTable m_resolved{};
 };
 
-// Ghost-cell fill for the macroscopic fields outside the domain, in the same
-// form as BCManager: same face types, per-face rho/U, priority resolution at
-// edges/corners and resolved table. One instance per field (rho, or u with
+// Ghost fill for the macroscopic fields, one instance per field (rho, or u with
 // AMREX_SPACEDIM components). It expresses what each BC means rather than its
 // bounce-back mechanics; prescribed values sit on the cell face (halfway
 // between ghost and interior centres), as in the lattice kernels:
@@ -230,14 +244,12 @@ private:
 //   Outflow          zero gradient           zero gradient
 //   PressureOutlet   rho_out on the face     linear extrapolation
 //
-// rho / U are the per-face values set for BCManager (rho_ref for walls,
-// rho_out for PressureOutlet). Rules: BCTypes/MacroKernels.H.
-class MacroBCManager
+// rho / U are the per-face values (rho_ref for walls, rho_out for
+// PressureOutlet), set as for LatBCManager. Rules: BCTypes/MacroKernels.H.
+class MacroBCManager : public BCManager
 {
 public:
-    explicit MacroBCManager(bool velocity = false) : m_velocity(velocity) {
-        m_face_bc.fill(lbmBCtype::Periodic);
-    }
+    explicit MacroBCManager(bool velocity = false) : m_velocity(velocity) {}
 
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     void operator()(const amrex::IntVect& iv,
@@ -252,16 +264,13 @@ public:
     {
         amrex::ignore_unused(time, bcr, bcomp, orig_comp);
 
+        amrex::IntVect code;
+        const ResolvedFaceBC* rbc = resolve(iv, geom, code);
+        if (rbc == nullptr) { return; }
         const amrex::Box& domain = geom.Domain();
-        const amrex::IntVect code = detail::boundaryCode(iv, geom);
+        const amrex::Real* face_value = m_velocity ? rbc->U.data() : &rbc->rho;
 
-        // All zero => periodic-only ghost, already filled by FillBoundary
-        if (code == amrex::IntVect::TheZeroVector()) return;
-
-        const ResolvedFaceBC& rbc = m_resolved[detail::ghostClass(code)];
-        const amrex::Real* face_value = m_velocity ? rbc.U.data() : &rbc.rho;
-
-        switch (rbc.type) {
+        switch (rbc->type) {
             case lbmBCtype::NoSlip:
             case lbmBCtype::MovingWall:
                 macro::faceValue(iv, code, domain, dest, dcomp, numcomp, face_value);
@@ -277,33 +286,14 @@ public:
                 if (m_velocity) { macro::linearExtrap(iv, code, domain, dest, dcomp, numcomp); }
                 else            { macro::faceValue(iv, code, domain, dest, dcomp, numcomp, face_value); }
                 break;
-            case lbmBCtype::Periodic:
-                return;
             default:
                 amrex::Abort("MacroBCManager: unrecognized lbmBCtype");
                 break;
         }
     }
 
-    void setFaceBC(int dir, int bound, lbmBCtype kind) {
-        m_face_bc[faceIndex(dir, bound)] = kind;
-    }
-    void setFaceDensity(int dir, int bound, amrex::Real rho) {
-        m_face_rho[faceIndex(dir, bound)] = rho;
-    }
-    void setFaceVel(int dir, int bound, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> U) {
-        m_face_vel[faceIndex(dir, bound)] = U;
-    }
-
-    // Must be called after all setFace* and before use on device
-    void finalize() { m_resolved = resolveFaceTable(m_face_bc, m_face_rho, m_face_vel); }
-
 private:
     bool m_velocity = false;   // true: dest holds AMREX_SPACEDIM velocity components
-    amrex::GpuArray<lbmBCtype, 2 * AMREX_SPACEDIM> m_face_bc{};
-    amrex::GpuArray<amrex::Real, 2 * AMREX_SPACEDIM> m_face_rho{};
-    amrex::GpuArray<amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>, 2 * AMREX_SPACEDIM> m_face_vel{};
-    ResolvedTable m_resolved{};
 };
 
 lbmBCtype parselbmBCtype(const std::string& name);

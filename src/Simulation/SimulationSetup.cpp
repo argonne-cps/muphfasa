@@ -27,6 +27,8 @@
 #include <AMReX_Print.H>
 #include <AMReX_Utility.H>
 
+#include <array>
+
 namespace muphfasa {
 
 template <typename LatticeTag, typename CollisionModel>
@@ -230,7 +232,7 @@ void SimulationImpl<LatticeTag, CollisionModel>::fillGhostCells()
     // fill internal bounds/periodic
     m_fin.FillBoundary(m_geom.periodicity());
 
-    // fill physical bounds via BCManager<LatticeTag> (see buildBCManager())
+    // fill physical bounds via LatBCManager<LatticeTag> (see buildBCManager())
     (*m_phys_bc)(m_fin, 0, m_fin.nComp(), m_fin.nGrowVect(), m_time, 0);
 
     // sync for profiling
@@ -269,11 +271,12 @@ void SimulationImpl<LatticeTag, CollisionModel>::buildBCManager()
             Uin[wall_idx][dim]   = m_units->toLatticeVelocity(Uin[wall_idx][dim]);
         }
     }
-    // The lattice BCManager and the macroscopic ghost fills (rho, u) share the
-    // face types and per-face rho / U.
-    BCManager<LatticeTag> bc_manager{};
+    // The lattice and macroscopic (rho, u) managers share the face types and
+    // per-face rho / U, so they are all set through the common BCManager base.
+    LatBCManager<LatticeTag> lat_manager{};
     MacroBCManager rho_manager(/*velocity=*/false);
     MacroBCManager vel_manager(/*velocity=*/true);
+    const std::array<BCManager*, 3> managers{&lat_manager, &rho_manager, &vel_manager};
     for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
         for (int bound : {-1, 1}) {
             const int face = faceIndex(dir, bound);
@@ -293,23 +296,18 @@ void SimulationImpl<LatticeTag, CollisionModel>::buildBCManager()
             if (type == lbmBCtype::Inflow)         { U = Uin[face]; }
             if (type == lbmBCtype::PressureOutlet) { rho = m_units->toLatticeDensity(faceRho[face]); }
 
-            bc_manager.setFaceBC(dir, bound, type);
-            bc_manager.setFaceDensity(dir, bound, rho);
-            bc_manager.setFaceVel(dir, bound, U);
-            for (MacroBCManager* mm : {&rho_manager, &vel_manager}) {
-                mm->setFaceBC(dir, bound, type);
-                mm->setFaceDensity(dir, bound, rho);
-                mm->setFaceVel(dir, bound, U);
+            for (BCManager* m : managers) {
+                m->setFaceBC(dir, bound, type);
+                m->setFaceDensity(dir, bound, rho);
+                m->setFaceVel(dir, bound, U);
             }
         }
     }
-    bc_manager.finalize();
-    rho_manager.finalize();
-    vel_manager.finalize();
+    for (BCManager* m : managers) { m->finalize(); }
 
     amrex::Vector<amrex::BCRec> bcs = makeBCRecVector(names, LatticeTag::Q);
 
-    amrex::GpuBndryFuncFab<BCManager<LatticeTag>> gpu_bndry_func(bc_manager);
+    amrex::GpuBndryFuncFab<LatBCManager<LatticeTag>> gpu_bndry_func(lat_manager);
     m_phys_bc = std::make_unique<PhysBCFunctType>(m_geom, bcs, gpu_bndry_func);
 
     m_rho_bc = std::make_unique<MacroBCFunctType>(m_geom, makeBCRecVector(names, 1),
