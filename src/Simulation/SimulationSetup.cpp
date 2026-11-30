@@ -290,7 +290,9 @@ void SimulationImpl<LatticeTag, CollisionModel>::setInitialConditions()
 
 #ifdef AMREX_USE_EB
     // The fused kernel never writes solid cells, so give both buffers the same
-    // finite initial state there; they keep it for the whole run.
+    // finite initial state there. (updateMacroscopic streams over every cell,
+    // so solid-cell populations are not preserved; fluid nodes never read
+    // them except through the links fillEB rewrites every step.)
     if (m_geom_handler->hasEB()) {
         amrex::MultiFab::Copy(m_fout, m_fin, 0, 0, m_fin.nComp(), 0);
     }
@@ -302,8 +304,7 @@ void SimulationImpl<LatticeTag, CollisionModel>::fillGhostCells()
 {
     BL_PROFILE("SimulationImpl::fillGhostCells()");
 
-    // fill internal bounds/periodic (ghost cells inside boxes removed by the EB
-    // are not filled; they are solid and only the wall links below touch them)
+    // fill internal bounds/periodic
     m_fin.FillBoundary(m_geom.periodicity());
 
     // fill physical bounds via BCManager<LatticeTag> (see buildBCManager())

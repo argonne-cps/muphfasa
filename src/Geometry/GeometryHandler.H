@@ -41,16 +41,20 @@ public:
     // ── Embedded boundary ────────────────────────────────────────────────
     bool hasEB() const noexcept { return m_has_eb; }
 
-    // Build the EB geometry by running the user's EBFunc() (see EBFunc.H).
-    // Needs only the Geometry, so it can run before buildBoxArray().
+    // Call after buildBoxArray(): runs the user's EBFunc() (see EBFunc.H),
+    // builds the EB factory (LatticeTag::nGhost ghosts) and fills qval.
     void initEB();
 
 
 
 #ifdef AMREX_USE_EB
     // Factory (and its cell flags) matching boxArray()/distMap(); valid after
-    // buildEBFactory()
-    const amrex::EBFArrayBoxFactory& EBFactory() const noexcept { return *m_EBfactory; }
+    // initEB() (only if hasEB())
+    const amrex::EBFArrayBoxFactory& EBFactory() const noexcept
+    {
+        AMREX_ASSERT_WITH_MESSAGE(m_EBfactory, "EBFactory(): no embedded boundary (geometry.use_eb = 0)");
+        return *m_EBfactory;
+    }
     bool hasEBFactory() const noexcept { return m_EBfactory != nullptr; }
     const amrex::MultiCutFab& qval() const noexcept { return m_qval; }
 
@@ -75,18 +79,15 @@ private:
 
     EBWallModel m_wm;
     // After buildBoxArray(): build the EB factory at EBSupport::full with
-    // `nghost` ghost layers 
+    // LatticeTag::nGhost ghost layers
     void buildEBFactory();
     std::unique_ptr<amrex::EBFArrayBoxFactory> m_EBfactory;
 
-    // m_qval is defined on singleValued cells from the EBfactory.
-    // holds the wall fraction q:
-    // EBwallModel::HalfWay q = 0.5
-    // EBWallModel::Bouzidi 0 < q < 1
-    //    solid node (vfra>=0.5): 0.5 < q < 1
-    //    fluid node (vfrac<0.5): 0 < q < 0.5
-    // fillQ runs once after factory is built in initEB
-    //
+    // m_qval: LatticeTag::Q components on the singlevalued fabs of the factory
+    // flags, wall fraction q of each fluid->solid link stored once at its owner
+    // (see LBM/BCTypes/EmbeddedBoundary.H): fluid node (vfrac > 1/2) q in
+    // (0, 1/2], solid cut cell (vfrac <= 1/2) q in [1/2, 1]; halfway: all 1/2.
+    // fillQ (ebFillQ) runs once in initEB after the factory is built.
     amrex::MultiCutFab m_qval;
     void fillQ();
 

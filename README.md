@@ -117,8 +117,10 @@ regular = interior fluid node) and the wall fractions in a `MultiCutFab`, both o
 Inside a cut cell the wall is reconstructed as a plane through the AMReX boundary centroid `bcent` with the 
 boundary normal `bnorm` pointing into the body, and every fluid->solid link `x -> s = x + c_n` gets a wall 
 fraction `q` (distance from the fluid node to the wall over
-the link length), stored in the cell the wall crosses the link in: `q < 1/2` at the fluid node `x`, `q >= 1/2` at
-the solid node `s`.
+the link length). Each link is stored exactly once (`ebFillQ`), in the cell the wall crosses the link in: at the
+fluid node `x` if its own plane puts the wall in `x`'s half (`q < 1/2`), otherwise at the solid cut cell `s`
+(`q >= 1/2`, possibly in the ghost layer of `x`'s box); `q = 1/2` when no plane gives a crossing in the owner's half
+(e.g. grid-aligned walls). `fillEB` picks the formula from the owner's node type.
 
 The wall is treated with **Bouzidi linear interpolation** (second order in the geometry), applied by `fillEB`
 (`src/LBM/BCTypes/EmbeddedBoundary.H`) when filling the solid-node populations from the post-collision values `f*`:

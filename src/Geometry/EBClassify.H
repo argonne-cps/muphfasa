@@ -11,16 +11,14 @@
 // isCovered() always corresponds to solid nodes
 // isSingular() can be fluid or solid based on vfrac
 // 
-// plane Q calculates the wall fraction q of each 
-// fluid->solid link x -> s = x + c_n, stored in
-// component n of cell that the wall crosses. the link derives from 
-// that cell's AMReX plane, n . (p - bcent) = 0 with bnorm pointing into the body.
-//   q <  1/2  stored at a fluid node 
-//   q >= 1/2  stored at a solid node 
-// Entries are kNoLink (< 0) elsewhere. A fluid cell only ever holds q < 1/2 and
-// a solid cell q >= 1/2, so the value alone tells which cell is filled (see
-// linkQ and fillEB). If q is calculated outside these ranges, the default is 
-// always q=1/2, halfway bounceback (counted in nClamp).
+// planeQ calculates the wall fraction q of a fluid->solid link x -> s = x + c_n
+// from a cell's AMReX plane, n . (p - bcent) = 0 with bnorm pointing into the
+// body. ebFillQ (LBM/BCTypes/EmbeddedBoundary.H) stores each link once, in
+// component n of its owner: the fluid node x (q in (0, 1/2]) or the solid cut
+// cell s (q in [1/2, 1]); kNoLink (< 0) elsewhere. A fluid cell can hold
+// q = 1/2 (clamp or fallback), so fillEB tells the owner by its node type
+// (vfrac), not by q. Crossings outside the owner's half give q = 1/2, halfway
+// bounce-back (counted in nClamp).
 //
 // Straight walls give the exact q. A q < 1/2 link also needs
 // the next fluid node x2 = x - c_n; if x2 is solid the link falls back to
@@ -44,12 +42,17 @@
 #include <AMReX_GpuQualifiers.H>
 #include <AMReX_REAL.H>
 #include <AMReX_Array.H>
+#include <AMReX_Array4.H>
+#include <AMReX_IntVect.H>
 
 #include <string>
 
 namespace muphfasa {
 
 inline constexpr amrex::Real kNoLink = amrex::Real(-1.0);
+// qval component 0 (the rest direction, which has no link) marks cells that
+// hold at least one link entry, so fillEB can skip every other cell cheaply.
+inline constexpr amrex::Real kHasLinks = amrex::Real(1.0);
 
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
 bool ebIsSolid(amrex::Real vfrac) noexcept
@@ -72,9 +75,13 @@ inline const char* ebWallModelName(EBWallModel m) noexcept
     return (m == EBWallModel::Halfway) ? "halfway" : "bouzidi";
 }
 
-// Wall fraction of x -> s = x + c from the AMReX planes (see file header).
-// links to solid nodes implies plane in current cell, x, (q < 1/2)
-// links to fluid nodes implies plane in adjacent cell, x+c, (q > 1/2)
+// Wall fraction q of a link from fluid node xf toward solid node xf + c, from
+// the AMReX plane of cell `x` (bnorm points into the body, bcent in cell units
+// from the cell center). c always points from the fluid end to the solid end:
+//   linkSolid = true : x is the fluid node xf, link x -> x + c, q in (0, 1/2)
+//   linkSolid = false: x is the solid node,    link x - c -> x, q in [1/2, 1]
+// Outside these ranges (tangential link, crossing in the other cell's half)
+// it returns 1/2 and counts nclamp.
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
 amrex::Real planeQ(bool linkSolid,
                    amrex::Array4<amrex::Real const> const& bc,

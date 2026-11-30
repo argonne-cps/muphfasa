@@ -64,8 +64,11 @@ public:
     amrex::Real omega() const noexcept override { return m_omega; }
     const UnitConverter& units() const noexcept override { return *m_units; }
     const amrex::Geometry& geom() const noexcept override { return m_geom; }
-    const amrex::EBFArrayBoxFactory& EBFactory() const noexcept override { return m_geom_handler->EBFactory();}
-    const bool hasEB() const noexcept override { return m_geom_handler->hasEB();}
+    bool hasEB() const noexcept override { return m_geom_handler->hasEB(); }
+#ifdef AMREX_USE_EB
+    const amrex::EBFArrayBoxFactory& EBFactory() const noexcept override { return m_geom_handler->EBFactory(); }
+    const amrex::MultiCutFab& qval() const noexcept override { return m_geom_handler->qval(); }
+#endif
 
 private:
     // ── Input and unit conversion ─────────────────────────────────────────
