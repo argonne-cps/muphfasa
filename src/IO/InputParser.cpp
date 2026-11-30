@@ -206,6 +206,14 @@ bool InputParser::useEB() const
     return val != 0;
 }
 
+std::string InputParser::ebWallModel() const
+{
+    amrex::ParmParse pp("eb");
+    std::string val = "bouzidi";
+    pp.query("wall_model", val);
+    return val;
+}
+
 std::array<std::string, 2 * AMREX_SPACEDIM> InputParser::bcNames() const
 {
     // bc.lo_type = NoSlip Inflow Periodic   (one name per direction: x [y [z]])

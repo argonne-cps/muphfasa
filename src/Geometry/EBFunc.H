@@ -16,7 +16,11 @@
 // fluid, so a solid body needs `inside=false` (inside=true makes the
 // interior the fluid). Combine bodies with EB2::makeUnion / makeIntersection /
 // makeComplement. A lattice node is solid iff the cell volume fraction is
-// <= 0.5; the wall inside cut cells is handled by Bouzidi interpolation
+// <= 0.5. Inside cut cells the wall is the AMReX plane through the boundary
+// centroid with the boundary normal (pointing into the body); each
+// fluid->solid link gets a wall fraction q stored in the cell the wall crosses
+// the link in (q < 1/2 at the fluid node, q >= 1/2 at the solid node), and the
+// wall is treated by Bouzidi interpolation or halfway bounce-back
 // (see EBMask.H, `eb.wall_model`).
 //
 // Only available when muphfasa is built with EB (USE_EB=TRUE / -Dmuphfasa_ENABLE_EB=ON).
