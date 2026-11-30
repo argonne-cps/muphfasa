@@ -65,6 +65,7 @@ public:
     const UnitConverter& units() const noexcept override { return *m_units; }
     const amrex::Geometry& geom() const noexcept override { return m_geom; }
     const amrex::EBFArrayBoxFactory& EBFactory() const noexcept override { return m_geom_handler->EBFactory();}
+    const bool hasEB() const noexcept override { return m_geom_handler->hasEB();}
 
 private:
     // ── Input and unit conversion ─────────────────────────────────────────

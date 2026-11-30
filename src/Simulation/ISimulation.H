@@ -39,6 +39,7 @@ public:
     virtual const UnitConverter& units() const noexcept = 0;
     virtual const amrex::Geometry& geom() const noexcept = 0;
     virtual const amrex::EBFArrayBoxFactory& EBFactory() const noexcept = 0;
+    virtual const bool hasEB() const noexcept = 0;
 };
 
 } // namespace muphfasa
