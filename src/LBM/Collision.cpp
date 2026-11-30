@@ -369,12 +369,12 @@ void pullCollideFusedMF(const amrex::MultiFab&       fin_mf,
 {
     BL_PROFILE("pullCollideFusedMF(EB)");
 
-    #ifdef _OPENMP
-    #pragma omp parallel
-    #endif
     auto const& type = factory.getMultiEBCellFlagFab();
     auto const& volfrac = factory.getVolFrac();
 
+    #ifdef _OPENMP
+    #pragma omp parallel
+    #endif
     for (amrex::MFIter mfi(fin_mf, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
         const amrex::Box tileBox = mfi.tilebox();
         amrex::Array4<amrex::Real const> const& fstar_in_arr = fin_mf[mfi].const_array();
@@ -409,12 +409,12 @@ void pullCollideFusedMF(const amrex::MultiFab&       fin_mf,
 {
     BL_PROFILE("pullCollideFusedMF(EB, forced)");
 
-    #ifdef _OPENMP
-    #pragma omp parallel
-    #endif
     auto const& type = factory.getMultiEBCellFlagFab();
     auto const& volfrac = factory.getVolFrac();
 
+    #ifdef _OPENMP
+    #pragma omp parallel
+    #endif
     for (amrex::MFIter mfi(fin_mf, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {
         const amrex::Box tileBox = mfi.tilebox();
         amrex::Array4<amrex::Real const> const& fstar_in_arr = fin_mf[mfi].const_array();
@@ -431,8 +431,7 @@ void pullCollideFusedMF(const amrex::MultiFab&       fin_mf,
             pullCollideFusedArr<LatticeTag, CollisionModel>(tileBox, fstar_in_arr, fstar_out_arr, tp, vfrac, omega, F);
         }
         else if (fabtype == amrex::FabType::covered){
-            //skip
-            return;
+            continue;
         }
         else {
             amrex::Abort("Fabtype is either unknown or multivalued. If multivalued, resolution should be increased.");
