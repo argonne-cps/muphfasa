@@ -88,7 +88,7 @@ private:
     // fillQ runs once after factory is built in initEB
     //
     amrex::MultiCutFab m_qval;
-    void fillQ(EBWallModel wm);
+    void fillQ();
 
 #endif
     bool                       m_has_eb = false;
