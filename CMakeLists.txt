@@ -63,6 +63,7 @@ set(MUPHFASA_SOURCES
     src/LBM/BoundaryConditions.cpp
     src/LBM/Units.cpp
     src/Geometry/GeometryHandler.cpp
+    src/Geometry/EBFunc.cpp
     src/IO/InputParser.cpp
     src/IO/Checkpoint.cpp
     src/IO/Plotfile.cpp
