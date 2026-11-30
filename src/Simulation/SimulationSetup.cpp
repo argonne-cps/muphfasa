@@ -13,6 +13,7 @@
 #include "IO/Checkpoint.H"
 #include "IO/Plotfile.H"
 #include "Geometry/GeometryHandler.H"
+#include "LBM/BCTypes/EmbeddedBoundary.H"
 #include "LBM/BoundaryConditions.H"
 #include "LBM/Collision.H"
 #include "LBM/Equilibrium.H"
@@ -62,15 +63,13 @@ SimulationImpl<LatticeTag, CollisionModel>::SimulationImpl(const InputParser& pa
     }
 
     // Setup Geometry of Problem
-    m_geom_handler = std::make_unique<GeometryHandler>(params);
+    m_geom_handler = std::make_unique<GeometryHandler<LatticeTag>>(params);
     m_geom_handler->buildBoxArray(params.maxGridSize());
 
     // init EB
     if (params.useEB()) {
 #ifdef AMREX_USE_EB
     m_geom_handler->initEB();
-    // Removes fully covered boxes: m_ba/m_dm below no longer cover the domain.
-    m_geom_handler->buildEBFactory(LatticeTag::nGhost);
 #else 
     amrex::Abort(
         "inputs: geometry.use_eb=1 but muphfasa was built without EB "
@@ -113,8 +112,17 @@ void SimulationImpl<LatticeTag, CollisionModel>::advanceFused(int step)
 
     amrex::ignore_unused(step);
 
-
     // fused stream then collide
+#ifdef AMREX_USE_EB
+    if (m_geom_handler->hasEB()) {
+        // solid cells are skipped
+        if (m_has_forcing) {
+            pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_geom_handler->ebFactory(), m_omega, m_force_lat);
+        } else {
+            pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_geom_handler->ebFactory(), m_omega);
+        }
+    } else
+#endif
     if (m_has_forcing) {
         pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_omega, m_force_lat);
     } else {
@@ -137,6 +145,8 @@ void SimulationImpl<LatticeTag, CollisionModel>::advanceSep(int step)
     BL_PROFILE("SimulationImpl::advance()");
 
     amrex::ignore_unused(step);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!m_geom_handler->hasEB(),
+        "advanceSep does not support embedded boundaries; use advanceFused");
 
     // collide
     amrex::Real t0 = amrex::second();
@@ -210,12 +220,20 @@ void SimulationImpl<LatticeTag, CollisionModel>::writeOutput(int step)
         // convert units
         m_units->toPhysical(rho_phys, vel_phys);
 
+#ifdef AMREX_USE_EB
+        // embedded solid cells carry no physical state: write zeros
+        if (m_geom_handler->hasEB()) {
+            m_geom_handler->zeroSolid(rho_phys);
+            m_geom_handler->zeroSolid(vel_phys);
+        }
+#endif
+
         // writeout
         writeMacroPlotfile(fname, rho_phys, vel_phys, m_geom, t_phys, step);
         reportStageTiming(step);
     }
 
-    if (step % m_params.checkpointInterval() == 0) {
+    if (m_params.checkpointInterval() > 0 && step % m_params.checkpointInterval() == 0) {
         const std::string cname = checkpointName(m_params.checkpointPrefix(), step);
         writeCheckpoint(cname, m_fin, m_geom, step, m_time);
     }
@@ -270,6 +288,13 @@ void SimulationImpl<LatticeTag, CollisionModel>::setInitialConditions()
 
     }
 
+#ifdef AMREX_USE_EB
+    // The fused kernel never writes solid cells, so give both buffers the same
+    // finite initial state there; they keep it for the whole run.
+    if (m_geom_handler->hasEB()) {
+        amrex::MultiFab::Copy(m_fout, m_fin, 0, 0, m_fin.nComp(), 0);
+    }
+#endif
 }
 
 template <typename LatticeTag, typename CollisionModel>
@@ -277,11 +302,19 @@ void SimulationImpl<LatticeTag, CollisionModel>::fillGhostCells()
 {
     BL_PROFILE("SimulationImpl::fillGhostCells()");
 
-    // fill internal bounds/periodic
+    // fill internal bounds/periodic (ghost cells inside boxes removed by the EB
+    // are not filled; they are solid and only the wall links below touch them)
     m_fin.FillBoundary(m_geom.periodicity());
 
     // fill physical bounds via BCManager<LatticeTag> (see buildBCManager())
     (*m_phys_bc)(m_fin, 0, m_fin.nComp(), m_fin.nGrowVect(), m_time, 0);
+
+    // embedded boundary last, so it has priority over the physical BCs on
+    // ghost cells that are EB-solid; it writes only solid cells and reads
+    // fluid cells (including BC-filled ghosts).
+#ifdef AMREX_USE_EB
+    if (m_geom_handler->hasEB()) { fillEB<LatticeTag>(m_fin, *m_geom_handler); }
+#endif
 
     // sync for profiling
     amrex::Gpu::streamSynchronize();

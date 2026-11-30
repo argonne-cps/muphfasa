@@ -8,6 +8,7 @@
 
 #include "ISimulation.H"
 #include "LBM/BoundaryConditions.H"
+#include "Geometry/GeometryHandler.H"
 
 #include <AMReX_Array.H>
 #include <AMReX_BoxArray.H>
@@ -64,6 +65,7 @@ public:
     amrex::Real omega() const noexcept override { return m_omega; }
     const UnitConverter& units() const noexcept override { return *m_units; }
     const amrex::Geometry& geom() const noexcept override { return m_geom; }
+    const amrex::EBFArrayBoxFactory ebFactory() const noexcept override { return m_geometry_handler->ebFactory();}
 
 private:
     // ── Input and unit conversion ─────────────────────────────────────────
