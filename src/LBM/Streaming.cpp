@@ -32,7 +32,7 @@ void streamMF(const amrex::MultiFab& f_in,
 {
     BL_PROFILE("stream()");
 
-    #ifdef _OPENMP
+    #ifdef AMREX_USE_OMP
     #pragma omp parallel
     #endif
     for (amrex::MFIter mfi(f_in, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {

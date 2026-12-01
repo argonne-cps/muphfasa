@@ -1,4 +1,4 @@
-// test_bc_corners.cpp — BCManager corner, edge, and priority tests.
+// test_bc_corners.cpp — LatBCManager corner, edge, and priority tests.
 //
 // Covers three concerns:
 //
@@ -81,11 +81,11 @@ static amrex::BCRec makeBCRecForTest(const amrex::IntVect& is_periodic)
     return bcr;
 }
 
-// Build a BCManager with NoSlip on every non-periodic face.
+// Build a LatBCManager with NoSlip on every non-periodic face.
 template <typename LatticeTag>
-static BCManager<LatticeTag> makeNoSlipBCManager()
+static LatBCManager<LatticeTag> makeNoSlipBCManager()
 {
-    BCManager<LatticeTag> bcm;
+    LatBCManager<LatticeTag> bcm;
 
     for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
         for (int side : {-1, 1}) {
@@ -247,7 +247,7 @@ static bool isWallGhost(const amrex::IntVect& iv,
 template <typename LatticeTag>
 static void applyBCManager(amrex::MultiFab& mf,
                            const amrex::Geometry& geom,
-                           const BCManager<LatticeTag>& bcm,
+                           const LatBCManager<LatticeTag>& bcm,
                            const amrex::BCRec& bcr)
 {
     const amrex::Box& domain = geom.Domain();
@@ -372,7 +372,7 @@ static void testCoverageSingleBox()
     std::mt19937 rng(42);
     fillValidWithRandom<LatticeTag>(mf, rng);
 
-    BCManager<LatticeTag> bcm = makeNoSlipBCManager<LatticeTag>();
+    LatBCManager<LatticeTag> bcm = makeNoSlipBCManager<LatticeTag>();
     amrex::BCRec bcr = makeBCRecForTest(periodic);
 
     applyBCManager<LatticeTag>(mf, geom, bcm, bcr);
@@ -405,10 +405,10 @@ static void testCoveragePeriodicX()
     std::mt19937 rng(43);
     fillValidWithRandom<LatticeTag>(mf, rng);
 
-    // Fill periodic ghosts first; BCManager handles the remaining walls.
+    // Fill periodic ghosts first; LatBCManager handles the remaining walls.
     mf.FillBoundary(geom.periodicity());
 
-    BCManager<LatticeTag> bcm;
+    LatBCManager<LatticeTag> bcm;
     for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
         if (periodic[dir]) {
             continue; // periodic — no BC to set
@@ -457,7 +457,7 @@ static void testCoverageTwoBoxes()
     // Interior box boundaries need FillBoundary before BC.
     mf.FillBoundary(geom.periodicity());
 
-    BCManager<LatticeTag> bcm = makeNoSlipBCManager<LatticeTag>();
+    LatBCManager<LatticeTag> bcm = makeNoSlipBCManager<LatticeTag>();
     amrex::BCRec bcr = makeBCRecForTest(periodic);
 
     applyBCManager<LatticeTag>(mf, geom, bcm, bcr);
@@ -489,7 +489,7 @@ static void testSourceCell2D()
     // ------------------------------------------------------------------
     fillDeterministicPattern<LatticeTag>(mf);
 
-    BCManager<LatticeTag> no_slip_bcm = makeNoSlipBCManager<LatticeTag>();
+    LatBCManager<LatticeTag> no_slip_bcm = makeNoSlipBCManager<LatticeTag>();
     amrex::BCRec bcr = makeBCRecForTest(periodic);
     applyBCManager<LatticeTag>(mf, geom, no_slip_bcm, bcr);
 
@@ -553,7 +553,7 @@ static void testSourceCell2D()
     // ------------------------------------------------------------------
     fillDeterministicPattern<LatticeTag>(mf);
 
-    BCManager<LatticeTag> moving_wall_bcm;
+    LatBCManager<LatticeTag> moving_wall_bcm;
     for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
         for (int side : {-1, 1}) {
             if (dir == 1 && side == 1) {
@@ -627,7 +627,7 @@ static void testSourceCell3D()
 
     fillDeterministicPattern<LatticeTag>(mf);
 
-    BCManager<LatticeTag> bcm = makeNoSlipBCManager<LatticeTag>();
+    LatBCManager<LatticeTag> bcm = makeNoSlipBCManager<LatticeTag>();
     amrex::BCRec bcr = makeBCRecForTest(periodic);
     applyBCManager<LatticeTag>(mf, geom, bcm, bcr);
 

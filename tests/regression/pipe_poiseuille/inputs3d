@@ -1,0 +1,60 @@
+# Regression test: body-force-driven Poiseuille flow in a circular pipe along x
+# bounded by an EMBEDDED-BOUNDARY wall (3-D version of the channel in inputs;
+# see EBFunc.cpp, README.md and main.cpp). Run with
+# lbm.lattice_type=D3Q15 / D3Q27 on the command line for the other lattices.
+#
+# Periodic in x, EB pipe wall (fluid inside the cylinder of radius eb.radius),
+# domain faces in y/z are NoSlip but the EB has priority over them.
+# Analytic steady profile (lattice/index units, r at cell centres):
+#   u(r) = F/(4 nu) (R^2 - r^2),   U_max = F R^2 / (4 nu)
+# With tau = 0.8 (nu_lat = 0.1), R = 8 cells and F_lat = 3.125e-4:
+# U_max = 0.05 (Ma ~ 0.087). The pipe axis is offset from cell centres by
+# (0.3, -0.3) cells so the wall fractions q vary around the circumference.
+
+grid.ncells      = 4 20 20     # Nx Ny Nz; dx = 0.05 in every direction
+grid.max_grid_size = 32
+grid.n_ghost     = 1
+
+# R^2/nu_lat = 640; 4500 steps = 7 R^2/nu_lat, so the slowest mode
+# (exp(-5.78 nu t/R^2)) is down to ~1e-18.
+sim.max_step     = 4500
+sim.stop_time    = -1.0
+
+lbm.lattice_type = D3Q19
+lbm.tau          = 0.8         # nu_lat = 0.1
+
+# ref_length = 1 spans N_ref = 20 cells -> dx = 0.05, dt = 0.005, u_lat = 0.1.
+units.ref_length    = 1.0
+units.ref_velocity  = 1.0
+units.ref_density   = 1.0
+units.Re            = 20.0
+
+# F_lat = a dt^2/dx = 0.625 * 0.005^2/0.05 = 3.125e-4.
+forcing.accel = 0.625 0.0 0.0
+
+bc.lo_type = Periodic  NoSlip  NoSlip
+bc.hi_type = Periodic  NoSlip  NoSlip
+
+geometry.use_eb  = 1
+geometry.prob_lo = 0.0  0.0  0.0
+geometry.prob_hi = 0.2  1.0  1.0
+
+# Pipe: radius 0.4 (= 8 cells), axis along x through (y,z) = (0.515, 0.485),
+# i.e. (10.3, 9.7) in cell units (offset 0.3 cells from the cross-section centre).
+eb.radius = 0.4
+eb.center = 0.0  0.515  0.485
+
+amr.plot_int        = 4500
+amr.chk_int         = 4501
+amr.plot_file       = plt
+amr.check_file      = chk
+
+# main.cpp; tolerances ~3x the measured errors (see README.md).
+# Measured (bouzidi, 4500 steps): max_rel 1.04e-2, l2 1.04e-2, trans 3.0e-4,
+# flow 1.17e-2, drift 1.3e-4. Command-line overrides work too, e.g.
+# eb.wall_model=halfway.
+test.max_rel_err    = 3.0e-2
+test.l2_rel_err     = 3.0e-2
+test.max_transverse = 1.0e-3
+test.flow_rel_err   = 3.5e-2
+test.steady_tol     = 5.0e-4

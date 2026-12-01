@@ -50,7 +50,7 @@ void computeEquilibriumMF(const amrex::MultiFab& rho_mf,
 {
     BL_PROFILE("computeEquilibriumMF()");
 
-    #ifdef _OPENMP
+    #ifdef AMREX_USE_OMP
     #pragma omp parallel
     #endif
     for (amrex::MFIter mfi(feq_mf, amrex::TilingIfNotGPU()); mfi.isValid(); ++mfi) {

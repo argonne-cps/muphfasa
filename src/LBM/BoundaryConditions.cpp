@@ -1,7 +1,7 @@
-// BoundaryConditions.cpp — Explicit instantiations and resolveBC impl.
+// BoundaryConditions.cpp — BC name parsing, edge/corner resolution (resolveBC)
+// and the resolved table shared by the BC managers.
 
 #include "BoundaryConditions.H"
-#include "LatticeDescriptor.H"
 
 namespace muphfasa {
 
@@ -10,10 +10,11 @@ lbmBCtype parselbmBCtype(const std::string& name)
     if (name == "MovingWall")  { return lbmBCtype::MovingWall;  }
     if (name == "NoSlip")      { return lbmBCtype::NoSlip;  }
     if (name == "Inflow")      { return lbmBCtype::Inflow;  }
+    if (name == "InflowParabolic") { return lbmBCtype::InflowParabolic; }
     if (name == "Outflow")     { return lbmBCtype::Outflow; }
     if (name == "PressureOutlet") { return lbmBCtype::PressureOutlet; }
     amrex::Abort("parselbmBCtype: unrecognized BC name \"" + name +
-                 "\" (expected MovingWall, NoSlip, Inflow, Outflow, or PressureOutlet; Periodic faces "
+                 "\" (expected MovingWall, NoSlip, Inflow, InflowParabolic, Outflow, or PressureOutlet; Periodic faces "
                  "must be filtered out before calling this)");
     return lbmBCtype::NoSlip;
 }
@@ -37,14 +38,15 @@ amrex::Vector<amrex::BCRec> makeBCRecVector(
 bool hasConflictingBC(const amrex::Vector<lbmBCtype>& face_types) noexcept {
     bool conflict = false;
 
-    // at most one of Inflow / Outflow / PressureOutlet per edge/corner
-    bool has_inflow = false, has_outflow = false, has_pressure = false;
+    // at most one of Inflow / InflowParabolic / Outflow / PressureOutlet per edge/corner
+    bool has_inflow = false, has_parabolic = false, has_outflow = false, has_pressure = false;
     for (auto t : face_types) {
         if (t == lbmBCtype::Inflow) has_inflow = true;
+        if (t == lbmBCtype::InflowParabolic) has_parabolic = true;
         if (t == lbmBCtype::Outflow) has_outflow = true;
         if (t == lbmBCtype::PressureOutlet) has_pressure = true;
     }
-    conflict = (has_inflow + has_outflow + has_pressure) > 1;
+    conflict = (has_inflow + has_parabolic + has_outflow + has_pressure) > 1;
 
     // check two moving walls (currently not supported)
     int nMoving = 0;
@@ -96,17 +98,15 @@ ResolvedFaceBC resolveBC(
     return out;
 }
 
-template <typename LatticeTag>
-void BCManager<LatticeTag>::finalize()
+ResolvedTable resolveFaceTable(
+    const amrex::GpuArray<lbmBCtype, 2 * AMREX_SPACEDIM>& face_bc,
+    const amrex::GpuArray<amrex::Real, 2 * AMREX_SPACEDIM>& face_rho,
+    const amrex::GpuArray<amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>, 2 * AMREX_SPACEDIM>& face_vel)
 {
     // Initialize all resolved entries to Periodic — purely-periodic ghosts
-    // are never looked up (operator() zeroes periodic dims) and purely-periodic
+    // are never looked up (the managers zero periodic dims) and purely-periodic
     // codes should remain Periodic, not NoSlip.
-    for (int i = 0; i < detail::numCodes(); ++i) {
-        m_resolved[i].type = lbmBCtype::Periodic;
-        m_resolved[i].rho = 1.0;
-        for (int d = 0; d < AMREX_SPACEDIM; ++d) m_resolved[i].U[d] = 0;
-    }
+    ResolvedTable table{};   // ResolvedFaceBC defaults to Periodic, rho 1, U 0
 
     // Enumerate codes
     // For each dim, code[d] in {-1,0,1}
@@ -124,7 +124,7 @@ void BCManager<LatticeTag>::finalize()
         if (all_zero) continue;
 
         // Gather faces for nonzero dims, skipping Periodic faces (mirrors
-        // operator()'s zeroing of periodic dims; e.g. a corner with one
+        // detail::boundaryCode's zeroing of periodic dims; e.g. a corner with one
         // periodic side resolves to the remaining wall face).
         amrex::Vector<lbmBCtype> types;
         amrex::Vector<amrex::Real> rhos;
@@ -133,10 +133,10 @@ void BCManager<LatticeTag>::finalize()
         for (int d = 0; d < AMREX_SPACEDIM; ++d) {
             if (code[d] != 0) {
                 int fi = faceIndex(d, code[d]);
-                if (m_face_bc[fi] == lbmBCtype::Periodic) continue;
-                types.push_back(m_face_bc[fi]);
-                rhos.push_back(m_face_rho_wall[fi]);
-                Us.push_back(m_face_vel[fi]);
+                if (face_bc[fi] == lbmBCtype::Periodic) continue;
+                types.push_back(face_bc[fi]);
+                rhos.push_back(face_rho[fi]);
+                Us.push_back(face_vel[fi]);
                 // name for error message
                 std::string nm = (code[d] < 0 ? "lo" : "hi");
                 nm = std::string("d")+std::to_string(d)+nm;
@@ -147,19 +147,9 @@ void BCManager<LatticeTag>::finalize()
         // (purely periodic ghost — FillBoundary handled it).
         if (types.empty()) continue;
 
-        ResolvedFaceBC r = resolveBC(types, rhos, Us, names);
-        m_resolved[idx].type = r.type;
-        m_resolved[idx].rho = r.rho;
-        m_resolved[idx].U = r.U;
+        table[idx] = resolveBC(types, rhos, Us, names);
     }
+    return table;
 }
-
-#if (AMREX_SPACEDIM == 2)
-template class BCManager<D2Q9>;
-#else
-template class BCManager<D3Q15>;
-template class BCManager<D3Q19>;
-template class BCManager<D3Q27>;
-#endif
 
 } // namespace muphfasa

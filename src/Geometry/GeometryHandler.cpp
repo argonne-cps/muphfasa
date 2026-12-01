@@ -4,18 +4,28 @@
 
 #include "GeometryHandler.H"
 #include "IO/InputParser.H"
+#include "EBFunc.H"
+#include "LBM/LatticeDescriptor.H"
 
 #ifdef AMREX_USE_EB
+#include "EBClassify.H"
+#include "LBM/BCTypes/EmbeddedBoundary.H"
 #include <AMReX_EB2.H>
 #include <AMReX_EBFabFactory.H>
+#include <AMReX_EBCellFlag.H>
+#include <AMReX_GpuLaunch.H>
+#include <AMReX_Reduce.H>
 #endif
+
+#include <AMReX_ParallelDescriptor.H>
 #include <AMReX_Print.H>
 
 namespace muphfasa {
 
-GeometryHandler::GeometryHandler(const InputParser& params)
+template <typename LatticeTag>
+GeometryHandler<LatticeTag>::GeometryHandler(const InputParser& params)
 {
-    // create comp boundary
+    // create comp boundary 0 to n-1
     const auto n_cells = params.ncells();
     amrex::IntVect dom_hi;
     for (int d = 0; d < AMREX_SPACEDIM; ++d) {
@@ -48,13 +58,35 @@ GeometryHandler::GeometryHandler(const InputParser& params)
     }
 
     m_geom.define(domain, real_box, amrex::CoordSys::cartesian, is_periodic);
+
+    
+#ifdef AMREX_USE_EB
+    // define wall model
+    // embedded boundary: node types (vfrac center rule) and Bouzidi q interp 
+    m_wm = ebParseWallModel(params.ebWallModel());
+#endif 
+
 }
 
-void GeometryHandler::initEB(const std::string& /*geom_type*/)
+template <typename LatticeTag>
+void GeometryHandler<LatticeTag>::initEB()
 {
 #ifdef AMREX_USE_EB
-    // TODO: call AMReX EB2::Build with the requested implicit-function geometry
+    // EB2::Build keeps its own data on a global IndexSpace stack; ngrow only
+    // has to cover the ghost depth requested later by buildEBFactory().
+    EBFunc(EBBuilder(m_geom, /*ngrow=*/4));
     m_has_eb = true;
+
+    // build factory
+    buildEBFactory();
+
+    // qval: one wall fraction per lattice direction (+ the link marker in comp 0),
+    // allocated on the singlevalued fabs of the factory's cell flags
+    m_qval.define(m_ba, m_dm, LatticeTag::Q, LatticeTag::nGhost, m_EBfactory->getMultiEBCellFlagFab());
+
+    // fill qval
+    fillQ();
+
 #else
     amrex::Abort(
         "GeometryHandler::initEB: muphfasa was built without EB support; "
@@ -62,16 +94,84 @@ void GeometryHandler::initEB(const std::string& /*geom_type*/)
 #endif
 }
 
-void GeometryHandler::buildBoxArray(int max_grid_size)
+#ifdef AMREX_USE_EB
+template <typename LatticeTag>
+void GeometryHandler<LatticeTag>::buildEBFactory()
+{
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_has_eb && m_ba.size() > 0,
+        "buildEBFactory: call initEB() and buildBoxArray() first");
+
+    const int nghost = LatticeTag::nGhost;
+    const amrex::Vector<int> ngrow{nghost, nghost, nghost};
+    m_EBfactory = amrex::makeEBFabFactory(m_geom, m_ba, m_dm, ngrow, amrex::EBSupport::full);
+}
+#endif
+
+template <typename LatticeTag>
+void GeometryHandler<LatticeTag>::buildBoxArray(int max_grid_size)
 {
     m_ba = amrex::BoxArray(m_geom.Domain());
     m_ba.maxSize(max_grid_size);
     m_dm = amrex::DistributionMapping(m_ba);
 }
 
-amrex::RealBox GeometryHandler::physDomain() const noexcept
+template <typename LatticeTag>
+amrex::RealBox GeometryHandler<LatticeTag>::physDomain() const noexcept
 {
     return m_geom.ProbDomain();
 }
 
+#ifdef AMREX_USE_EB
+template <typename LatticeTag>
+void GeometryHandler<LatticeTag>::setSolid(amrex::MultiFab& mf, amrex::Real val) const
+{
+    const int ncomp = mf.nComp();
+    const auto& flag = m_EBfactory->getMultiEBCellFlagFab();
+    const auto& vfrac = m_EBfactory->getVolFrac();
+
+    for (amrex::MFIter mfi(mf); mfi.isValid(); ++mfi) {
+        // skip over fully fluid boxes
+        const auto bx = mfi.validbox();
+        if (amrex::FabType::regular == flag[mfi].getType(bx)) { continue;}
+
+        auto const& t = flag.const_array(mfi);
+        auto const& vf = vfrac.const_array(mfi);
+
+        auto const& a = mf.array(mfi);
+        amrex::ParallelFor(bx, ncomp, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) noexcept
+        {
+            if (t(i, j, k).isCovered()) { a(i, j, k, n) = val; }
+            else if (t(i, j, k).isSingleValued() && ebIsSolid(vf(i,j,k))) { a(i, j, k, n) = val; }
+        });
+    }
+    amrex::Gpu::streamSynchronize();
+}
+
+template <typename LatticeTag>
+void GeometryHandler<LatticeTag>::fillQ()
+{
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(m_EBfactory != nullptr, "fillQ: build the EB factory first");
+
+    const EBLinkStats st = ebFillQ<LatticeTag>(*m_EBfactory, m_qval, m_wm);
+
+    amrex::Print() << "Embedded boundary (" << ebWallModelName(m_wm) << "): "
+                   << ebNumSolidCells(*m_EBfactory) << " solid cells, "
+                   << st.nLinks << " wall links";
+    if (st.nFallback > 0) {
+        amrex::Print() << ", " << st.nFallback << " q < 1/2 links without a second fluid node use q = 1/2";
+    }
+    if (st.nClamp > 0) {
+        amrex::Print() << ", " << st.nClamp << " links without a usable plane crossing use q = 1/2";
+    }
+    amrex::Print() << "\n";
+}
+#endif
+
+#if (AMREX_SPACEDIM == 2)
+template class GeometryHandler<D2Q9>;
+#else
+template class GeometryHandler<D3Q15>;
+template class GeometryHandler<D3Q19>;
+template class GeometryHandler<D3Q27>;
+#endif
 } // namespace muphfasa

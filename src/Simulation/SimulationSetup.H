@@ -7,7 +7,9 @@
 #define MUPHFASA_SIMULATION_SETUP_H
 
 #include "ISimulation.H"
+#include "IO/InSitu.H"
 #include "LBM/BoundaryConditions.H"
+#include "Geometry/GeometryHandler.H"
 
 #include <AMReX_Array.H>
 #include <AMReX_BoxArray.H>
@@ -22,7 +24,6 @@
 namespace muphfasa {
 
 class InputParser;
-class GeometryHandler;
 class UnitConverter;
 
 // LatticeTag fixes the velocity set (D2Q9, D3Q15, D3Q19, or D3Q27), and
@@ -49,7 +50,7 @@ public:
     void advance() override;
 
     // update density and velocity inbetween steps 
-    void updateMacroscopic(int step) override;
+    void updateMacroscopic(int step, bool phys = true) override;
     // Write plotfile and/or checkpoint when the output intervals are hit.
     void writeOutput(int step) override;
 
@@ -63,10 +64,16 @@ public:
     amrex::Real omega() const noexcept override { return m_omega; }
     const UnitConverter& units() const noexcept override { return *m_units; }
     const amrex::Geometry& geom() const noexcept override { return m_geom; }
+    bool hasEB() const noexcept override { return m_geom_handler->hasEB(); }
+#ifdef AMREX_USE_EB
+    const amrex::EBFArrayBoxFactory& EBFactory() const noexcept override { return m_geom_handler->EBFactory(); }
+    const amrex::MultiCutFab& qval() const noexcept override { return m_geom_handler->qval(); }
+#endif
 
 private:
     // ── Input and unit conversion ─────────────────────────────────────────
     const InputParser&           m_params;
+    InSitu                       m_insitu;   // Ascent hook, inert unless insitu.interval > 0
     std::unique_ptr<UnitConverter> m_units;
     amrex::Real m_omega{};
 
@@ -77,7 +84,7 @@ private:
     bool m_has_forcing = false;
 
     // ── AMReX grid objects ────────────────────────────────────────────────
-    std::unique_ptr<GeometryHandler> m_geom_handler;
+    std::unique_ptr<GeometryHandler<LatticeTag>> m_geom_handler;
     amrex::Geometry                  m_geom;
     amrex::BoxArray                  m_ba;
     amrex::DistributionMapping       m_dm;
@@ -88,10 +95,19 @@ private:
     amrex::MultiFab m_rho;  // density:      1 component
     amrex::MultiFab m_vel;  // velocity:     AMREX_SPACEDIM components
 
+    // Ghost layers on m_rho / m_vel, filled by updateMacroscopic() (see
+    // MacroBCManager). One layer covers Ascent's gradient/vorticity with
+    // use_cell_gradient: "true"; its default point gradient would need two.
+    static constexpr int kMacroGhost = 1;
+
     // ── Boundary conditions ───────────────────────────────────────────────
-    // BCManager set once at setup, used to set m_phys_bc
-    using PhysBCFunctType = amrex::PhysBCFunct<amrex::GpuBndryFuncFab<BCManager<LatticeTag>>>;
+    // LatBCManager set once at setup, used to set m_phys_bc
+    using PhysBCFunctType = amrex::PhysBCFunct<amrex::GpuBndryFuncFab<LatBCManager<LatticeTag>>>;
     std::unique_ptr<PhysBCFunctType> m_phys_bc;
+    // Outside-domain ghost fill for m_rho / m_vel (lattice units), see MacroBCManager
+    using MacroBCFunctType = amrex::PhysBCFunct<amrex::GpuBndryFuncFab<MacroBCManager>>;
+    std::unique_ptr<MacroBCFunctType> m_rho_bc;
+    std::unique_ptr<MacroBCFunctType> m_vel_bc;
 
     // ── Time tracking ─────────────────────────────────────────────────────
     amrex::Real m_time = amrex::Real(0.0);
@@ -106,6 +122,7 @@ private:
     void setInitialConditions();
     void restartFromCheckpoint(const std::string& dir_name);
     void fillGhostCells();
+    void fillMacroGhostCells();
     void buildBCManager();
     void reportStageTiming(int step) const;
 };

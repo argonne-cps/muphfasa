@@ -190,12 +190,12 @@ void UnitConverter::toPhysical(amrex::MultiFab& rho, amrex::MultiFab& vel) const
 
 void UnitConverter::toPhysicalDensity(amrex::MultiFab& rho) const noexcept
 {
-    rho.mult(m_rho_ref);
+    rho.mult(m_rho_ref, 0, rho.nComp(), rho.nGrow());
 }
 
 void UnitConverter::toPhysicalVelocity(amrex::MultiFab& vel) const noexcept
 {
-    vel.mult(m_dx / m_dt);
+    vel.mult(m_dx / m_dt, 0, vel.nComp(), vel.nGrow());
 }
 
 amrex::Real UnitConverter::machNumber() const noexcept

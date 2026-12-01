@@ -20,6 +20,7 @@ option(muphfasa_ENABLE_CUDA "Enable NVIDIA CUDA GPU backend"       OFF)
 option(muphfasa_ENABLE_HIP  "Enable AMD HIP GPU backend"           OFF)
 option(muphfasa_ENABLE_SYCL "Enable SYCL GPU backend (oneAPI DPC++/icpx or AdaptiveCpp)" OFF)
 option(muphfasa_ENABLE_EB   "Enable AMReX embedded-boundary support" OFF)
+option(muphfasa_ENABLE_ASCENT "Enable in situ visualization with Ascent (needs Conduit + Ascent; pass -DAscent_DIR=<install>/lib/cmake/ascent)" OFF)
 
 if( (muphfasa_ENABLE_CUDA AND muphfasa_ENABLE_HIP) OR
     (muphfasa_ENABLE_CUDA AND muphfasa_ENABLE_SYCL) OR
@@ -44,6 +45,14 @@ set(AMReX_SPACEDIM  ${muphfasa_DIM}       CACHE STRING "" FORCE)
 set(AMReX_MPI       ${muphfasa_ENABLE_MPI}  CACHE BOOL   "" FORCE)
 set(AMReX_OMP       ${muphfasa_ENABLE_OMP}  CACHE BOOL   "" FORCE)
 set(AMReX_EB        ${muphfasa_ENABLE_EB}   CACHE BOOL   "" FORCE)
+# Ascent in situ: AMReX provides the Conduit Blueprint converter and links Ascent
+# (ascent::ascent_mpi when MPI is on). AMREX_USE_ASCENT then enables src/IO/InSitu.cpp.
+set(AMReX_CONDUIT   ${muphfasa_ENABLE_ASCENT} CACHE BOOL "" FORCE)
+set(AMReX_ASCENT    ${muphfasa_ENABLE_ASCENT} CACHE BOOL "" FORCE)
+
+# util/powerspec needs AMReX's FFT module (and FFTW or a vendor FFT library).
+option(muphfasa_BUILD_POWERSPEC "Build the power-spectrum utility util/powerspec (enables AMReX_FFT)" OFF)
+set(AMReX_FFT       ${muphfasa_BUILD_POWERSPEC} CACHE BOOL "" FORCE)
 
 if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/external/amrex/CMakeLists.txt)
     message(FATAL_ERROR
@@ -63,9 +72,11 @@ set(MUPHFASA_SOURCES
     src/LBM/BoundaryConditions.cpp
     src/LBM/Units.cpp
     src/Geometry/GeometryHandler.cpp
+    src/Geometry/EBFunc.cpp
     src/IO/InputParser.cpp
     src/IO/Checkpoint.cpp
     src/IO/Plotfile.cpp
+    src/IO/InSitu.cpp
     src/Simulation/SimulationSetup.cpp
     src/Simulation/SimulationFactory.cpp
     src/Simulation/InitData.cpp
@@ -83,7 +94,7 @@ endif()
 
 # ── Utilities ──────────────────────────────────────────────────────────────────
 option(muphfasa_BUILD_UTIL "Build standalone helper utils (util/)" OFF)
-if(muphfasa_BUILD_UTIL)
+if(muphfasa_BUILD_UTIL OR muphfasa_BUILD_POWERSPEC)
     add_subdirectory(util)
 endif()
 

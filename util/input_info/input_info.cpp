@@ -373,7 +373,6 @@ int run(const std::string& input_file)
     const Real Lref = params.refLength();
     const Real Uref = params.refVelocity();
     const Real rhoRef = params.refDensity();
-    const std::string geomType = params.geometryType();
     const bool useEB = params.useEB();
     const auto bcNames = params.bcNames();
     const auto Uwall = params.Uwall();
@@ -382,6 +381,9 @@ int run(const std::string& input_file)
     const auto accel = params.forcingAccel();
     const int plotInt = params.plotInterval();
     const int chkInt = params.checkpointInterval();
+    const int insituInt = params.insituInterval();
+    const std::string insituActions = params.insituActionsFile();
+    const std::string insituBackend = params.insituBackend();
     const std::string plotPrefix = params.plotfilePrefix();
     const std::string chkPrefix = params.checkpointPrefix();
     const int maxGrid = params.maxGridSize();
@@ -436,7 +438,8 @@ int run(const std::string& input_file)
 
     // ---- boundary-condition scan ----
     static const char* axis[] = {"x", "y", "z"};
-    static const char* known[] = {"NoSlip", "MovingWall", "Inflow", "Outflow", "PressureOutlet", "Periodic"};
+    static const char* known[] = {"NoSlip", "MovingWall", "Inflow", "InflowParabolic", "Outflow",
+                                  "PressureOutlet", "Periodic"};
     Real bc_speed_max = 0;
     bool has_outflow = false;
     std::vector<std::string> bc_rows;
@@ -448,16 +451,18 @@ int run(const std::string& input_file)
             std::string detail;
             if (std::find(std::begin(known), std::end(known), name) == std::end(known)) {
                 adv.push_back({true, fmt("bc face %s: unknown type \"%s\"; the solver aborts.", face.c_str(), name.c_str()),
-                               {"Expected NoSlip | MovingWall | Inflow | Outflow | PressureOutlet | Periodic."}});
+                               {"Expected NoSlip | MovingWall | Inflow | InflowParabolic | Outflow | PressureOutlet | Periodic."}});
             }
             Real speed = 0;
-            const auto& vel = (name == "Inflow") ? Uin[idx] : Uwall[idx];
+            const bool inflow = (name == "Inflow" || name == "InflowParabolic");
+            const auto& vel = inflow ? Uin[idx] : Uwall[idx];
             for (int k = 0; k < D; ++k) { speed += vel[k] * vel[k]; }
             speed = std::sqrt(speed);
-            if (name == "MovingWall" || name == "Inflow") {
+            if (name == "MovingWall" || inflow) {
                 amrex::GpuArray<Real, D> vl{};
                 for (int k = 0; k < D; ++k) { vl[k] = units.toLatticeVelocity(vel[k]); }
-                detail = fmt("U = %s m/s  ->  lattice %s", joinArr(vel, "%.6g").c_str(), joinArr(vl, "%.5g").c_str());
+                detail = fmt("U%s = %s m/s  ->  lattice %s", name == "InflowParabolic" ? " (peak)" : "",
+                             joinArr(vel, "%.6g").c_str(), joinArr(vl, "%.5g").c_str());
                 bc_speed_max = std::max(bc_speed_max, speed);
             } else if (name == "PressureOutlet") {
                 detail = fmt("rho = %.6g kg/m^3  ->  lattice %.6g", faceRho[idx], units.toLatticeDensity(faceRho[idx]));
@@ -472,7 +477,7 @@ int run(const std::string& input_file)
                 adv.push_back({false, fmt("bc.%s%s_Uwall is set but face %s is \"%s\"; the value is ignored.",
                                           b ? "hi" : "lo", axis[d], face.c_str(), name.c_str()), {}});
             }
-            if (name != "Inflow" && nonzero(Uin[idx])) {
+            if (!inflow && nonzero(Uin[idx])) {
                 adv.push_back({false, fmt("bc.%s%s_Uin is set but face %s is \"%s\"; the value is ignored.",
                                           b ? "hi" : "lo", axis[d], face.c_str(), name.c_str()), {}});
             }
@@ -575,7 +580,8 @@ int run(const std::string& input_file)
     row("lattice", lat.valid ? fmt("%s  (Q = %d, cs^2 = %.6g)", latticeName.c_str(), lat.Q, lat.cs2)
                              : fmt("%s  (not available in this build)", latticeName.c_str()));
     row("collision", collision);
-    row("geometry", fmt("%s  (EB %s)", geomType.c_str(), useEB ? "on" : "off"));
+    row("embedded bdry", useEB ? fmt("on  (body from EBFunc, eb.wall_model = %s)", params.ebWallModel().c_str())
+                               : std::string("off"));
     {
         std::string dom;
         for (int i = 0; i < D; ++i) { dom += fmt("%s[%.6g, %.6g]", i ? " x " : "", lo[i], hi[i]); }
@@ -663,6 +669,22 @@ int run(const std::string& input_file)
     row("checkpoints", chkInt > 0 ? fmt("%lld  (every %d steps, prefix \"%s\")",
                                         static_cast<long long>(outputCount(chkInt)), chkInt, chkPrefix.c_str())
                                   : "disabled (amr.chk_int <= 0)");
+    row("in situ", insituInt > 0
+            ? fmt("%lld  (every %d steps, Ascent actions \"%s\"%s)", static_cast<long long>(outputCount(insituInt)),
+                  insituInt, insituActions.c_str(),
+                  insituBackend.empty() ? "" : fmt(", backend %s", insituBackend.c_str()).c_str())
+            : "disabled (insitu.interval <= 0)");
+    if (insituInt > 0) {
+        adv.push_back({false, "insitu.interval > 0: the solver must be built with Ascent "
+                              "(-Dmuphfasa_ENABLE_ASCENT=ON, or USE_ASCENT=TRUE USE_CONDUIT=TRUE); "
+                              "this tool cannot tell how it was built.", {}});
+        if (!std::ifstream(insituActions).good()) {
+            adv.push_back({true, fmt("insitu.actions_file = \"%s\" not found; the solver aborts at startup.",
+                                     insituActions.c_str()),
+                           {"The path is relative to the directory the solver is run from "
+                            "(and this tool: run it from the same directory)."}});
+        }
+    }
 
     // ---- disk usage ----
     // Sizes of the file contents (not rounded up to filesystem blocks). Every
@@ -734,8 +756,11 @@ int run(const std::string& input_file)
     // ---- ignored keys ----
     std::vector<std::string> unused;
     for (const auto& k : amrex::ParmParse::getUnusedInputs()) {
-        // amrex.* is AMReX's own; test.* is read by the regression-test executables
-        if (k.rfind("amrex.", 0) != 0 && k.rfind("test.", 0) != 0) { unused.push_back(k); }
+        // amrex.* is AMReX's own; test.* is read by the regression-test executables;
+        // eb.* may be read by the problem's own EBFunc.cpp (body geometry)
+        if (k.rfind("amrex.", 0) != 0 && k.rfind("test.", 0) != 0 && k.rfind("eb.", 0) != 0) {
+            unused.push_back(k);
+        }
     }
     if (!unused.empty()) {
         adv.push_back({false, "Input keys the solver never reads (typo, or not implemented?):", unused});

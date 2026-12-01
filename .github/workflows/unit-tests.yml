@@ -2,7 +2,8 @@ name: Unit tests
 
 # Builds and runs the muphfasa unit test suite for both 2-D and 3-D
 # (D2Q9 in 2-D; D3Q15/D3Q19/D3Q27 in 3-D). Covers lattice, macroscopic,
-# equilibrium, BC corners/edges, mass conservation, and forcing kernels.
+# equilibrium, BC corners/edges, mass conservation, and forcing kernels, with
+# AMReX embedded-boundary support both off and on (EB links / fillEB tests).
 # See tests/CMakeLists.txt and tests/GNUmakefile for the test definitions.
 
 on:
@@ -27,13 +28,14 @@ on:
 
 jobs:
   unit-tests:
-    name: DIM=${{ matrix.dim }}
+    name: DIM=${{ matrix.dim }} EB=${{ matrix.eb }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         dim: [2, 3]
+        eb: [OFF, ON]
     steps:
       - name: Check out repository (with AMReX submodule)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -54,10 +56,10 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.ccache
-          key: unit-tests-ccache-${{ runner.os }}-dim${{ matrix.dim }}-amrex-${{ steps.amrex.outputs.sha }}
+          key: unit-tests-ccache-${{ runner.os }}-dim${{ matrix.dim }}-eb${{ matrix.eb }}-amrex-${{ steps.amrex.outputs.sha }}
           restore-keys: |
-            unit-tests-ccache-${{ runner.os }}-dim${{ matrix.dim }}-amrex-
-            unit-tests-ccache-${{ runner.os }}-dim${{ matrix.dim }}-
+            unit-tests-ccache-${{ runner.os }}-dim${{ matrix.dim }}-eb${{ matrix.eb }}-amrex-
+            unit-tests-ccache-${{ runner.os }}-dim${{ matrix.dim }}-eb${{ matrix.eb }}-
 
       - name: Configure ccache
         run: |
@@ -71,14 +73,15 @@ jobs:
           cmake -S . -B build
           -Dmuphfasa_DIM=${{ matrix.dim }}
           -Dmuphfasa_BUILD_TESTS=ON
+          -Dmuphfasa_ENABLE_EB=${{ matrix.eb }}
           -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
 
-      - name: Build unit tests (DIM=${{ matrix.dim }})
+      - name: Build unit tests (DIM=${{ matrix.dim }}, EB=${{ matrix.eb }})
         run: cmake --build build -j"$(nproc)"
 
-      - name: Run unit tests (DIM=${{ matrix.dim }})
+      - name: Run unit tests (DIM=${{ matrix.dim }}, EB=${{ matrix.eb }})
         run: ctest --test-dir build --output-on-failure -R "^test_"
 
       - name: Show ccache stats

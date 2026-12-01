@@ -82,13 +82,16 @@ struct WindowStats {
 };
 
 // Profile/transverse/density statistics (lattice units) over the cells with
-// i_lo <= i < i_hi (streamwise index), against u(y) = F/(2 nu) y (H - y).
+// i_lo <= i < i_hi (streamwise index), against analytic
 WindowStats measureWindow(const amrex::MultiFab& vel, const amrex::MultiFab& rho,
-                          int i_lo, int i_hi, amrex::Real H, amrex::Real F, amrex::Real nu)
+                          const amrex::MultiFab& vel_a, const amrex::MultiFab& rho_a,
+                          int i_lo, int i_hi)
 {
     using namespace amrex;
     const auto vel_arrs = vel.const_arrays();
     const auto rho_arrs = rho.const_arrays();
+    const auto vel_a_arrs = vel_a.const_arrays();
+    const auto rho_a_arrs = rho_a.const_arrays();
     constexpr Real big = Real(1e300);
     const auto r = ParReduce(
         TypeList<ReduceOpMax, ReduceOpSum, ReduceOpMax, ReduceOpMax, ReduceOpMin, ReduceOpSum>{},
@@ -96,13 +99,9 @@ WindowStats measureWindow(const amrex::MultiFab& vel, const amrex::MultiFab& rho
         [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept
             -> GpuTuple<Real, Real, Real, Real, Real, Real> {
             if (i < i_lo || i >= i_hi) { return {Real(0), Real(0), Real(0), -big, big, Real(0)}; }
-#if (AMREX_SPACEDIM == 3)
-            const Real y = Real(k) + Real(0.5);
-#else
-            const Real y = Real(j) + Real(0.5);
-#endif
+
             const Real ux = vel_arrs[b](i, j, k, 0);
-            const Real ua = F / (Real(2.0) * nu) * y * (H - y);
+            const Real ua = vel_a_arrs[b](i, j, k, 0);
             Real trans = Real(0);
             for (int c = 1; c < AMREX_SPACEDIM; ++c) {
                 trans = amrex::max(trans, amrex::Math::abs(vel_arrs[b](i, j, k, c)));
@@ -163,7 +162,8 @@ int main(int argc, char* argv[])
                 "test_poiseuille: forcing.accel must point along x only");
         }
 
-        const amrex::Real U_max = F * H * H / (amrex::Real(8.0) * nu);
+        const amrex::Real U_max_lat = F * H * H / (amrex::Real(8.0) * nu);
+        const amrex::Real U_max = sim->units().toPhysicalVelocity(U_max_lat);
         const amrex::Real U_mean = amrex::Real(2.0) / amrex::Real(3.0) * U_max;
         amrex::Print() << "tau=" << tau << " nu_lat=" << nu << " F_lat=" << F << " H=" << H << "\n"
                        << "Predicted U_max_lat=" << U_max << " (Mach=" << U_max * std::sqrt(amrex::Real(3.0))
@@ -173,7 +173,7 @@ int main(int argc, char* argv[])
         if (inflow_mode) {
             AMREX_ALWAYS_ASSERT_WITH_MESSAGE(bcs[faceIndex(0, 1)] == "PressureOutlet",
                 "test_poiseuille: Inflow at x=lo needs PressureOutlet at x=hi (zero-gradient Outflow has no density anchor)");
-            const amrex::Real U_in = sim->units().toLatticeVelocity(params.Uinflow()[faceIndex(0, -1)][0]);
+            const amrex::Real U_in = params.Uinflow()[faceIndex(0, -1)][0];
             const amrex::Real U_in_expected = U_mean * (amrex::Real(3.0) * H) / (amrex::Real(3.0) * H - amrex::Real(1.0));
             AMREX_ALWAYS_ASSERT_WITH_MESSAGE(std::abs(U_in - U_in_expected) < amrex::Real(1e-6) * U_max,
                 "test_poiseuille: bc.lox_Uin must equal (2/3) F H^2/(8 nu) * 3H/(3H-1) (corner-corrected mean velocity)");
@@ -183,6 +183,7 @@ int main(int argc, char* argv[])
 
         const int max_step = params.maxStep();
         const std::string analytic_file = "analytic_plt";
+        WindowStats final_stats;
         amrex::Real final_err = 0.0;
 
         for (int step = 0; step <= max_step; ++step) {
@@ -199,13 +200,14 @@ int main(int argc, char* argv[])
                                              sim_rho.nComp(), 0);
                 amrex::MultiFab::Copy(analytic_rho, sim_rho, 0, 0, sim_rho.nComp(), 0);
                 calcAnalytic(analytic_vel, H, F, nu);
+                sim->units().toPhysical(analytic_rho, analytic_vel);
 
                 // error in lattice units over the checked window, relative to U_max
-                final_err = measureWindow(sim_vel, sim_rho, i_lo, i_hi, H, F, nu).max_err / U_max;
+                final_stats = measureWindow(sim_vel, sim_rho, analytic_vel, analytic_rho, i_lo, i_hi);
+                final_err = final_stats.max_err / U_max;
                 amrex::Print() << "At step=" << step << ": max|u-u_analytic|/U_max=" << final_err << "\n";
 
                 if (step % params.plotInterval() == 0) {
-                    sim->units().toPhysical(analytic_rho, analytic_vel);
                     const amrex::Real t_phys = sim->units().toPhysicalTime(sim->time());
                     writeMacroPlotfile(plotfileName(analytic_file, step),
                                        analytic_rho, analytic_vel, sim->geom(), t_phys, step);
@@ -214,10 +216,9 @@ int main(int argc, char* argv[])
         }
 
         // ── final assertions ────────────────────────────────────────────────
-        const WindowStats st = measureWindow(sim->vel(), sim->rho(), i_lo, i_hi, H, F, nu);
-        const amrex::Real mean_err = std::abs(st.mean_u - U_mean) / U_max;
-        const amrex::Real transverse = st.max_trans / U_max;
-        const amrex::Real rho_spread = st.rho_spread;
+        const amrex::Real mean_err = std::abs(final_stats.mean_u - U_mean) / U_max;
+        const amrex::Real transverse = final_stats.max_trans / U_max;
+        const amrex::Real rho_spread = final_stats.rho_spread;
 
         amrex::Print() << "Final profile error (rel. to U_max): " << final_err << "\n"
                        << "Final mean-velocity error (rel. to U_max): " << mean_err << "\n"

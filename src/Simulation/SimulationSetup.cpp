@@ -13,6 +13,7 @@
 #include "IO/Checkpoint.H"
 #include "IO/Plotfile.H"
 #include "Geometry/GeometryHandler.H"
+#include "LBM/BCTypes/EmbeddedBoundary.H"
 #include "LBM/BoundaryConditions.H"
 #include "LBM/Collision.H"
 #include "LBM/Equilibrium.H"
@@ -27,11 +28,14 @@
 #include <AMReX_Print.H>
 #include <AMReX_Utility.H>
 
+#include <array>
+
 namespace muphfasa {
 
 template <typename LatticeTag, typename CollisionModel>
 SimulationImpl<LatticeTag, CollisionModel>::SimulationImpl(const InputParser& params)
-    : m_params(params)
+    : m_params(params),
+      m_insitu(params)
 {
 
     // Set phys/lattice units. lbm.u_lat / lbm.tau (both optional) let the
@@ -61,18 +65,20 @@ SimulationImpl<LatticeTag, CollisionModel>::SimulationImpl(const InputParser& pa
     }
 
     // Setup Geometry of Problem
-    m_geom_handler = std::make_unique<GeometryHandler>(params);
+    m_geom_handler = std::make_unique<GeometryHandler<LatticeTag>>(params);
+    m_geom_handler->buildBoxArray(params.maxGridSize());
+
+    // init EB
     if (params.useEB()) {
 #ifdef AMREX_USE_EB
-        m_geom_handler->initEB(params.geometryType());
-#else
-        amrex::Abort(
-            "inputs: geometry.use_eb=1 but muphfasa was built without EB "
-            "support; rebuild with USE_EB=TRUE (GNUMake) or "
-            "-Dmuphfasa_ENABLE_EB=ON (CMake)");
+    m_geom_handler->initEB();
+#else 
+    amrex::Abort(
+        "inputs: geometry.use_eb=1 but muphfasa was built without EB "
+        "support; rebuild with USE_EB=TRUE (GNUMake) or "
+        "-Dmuphfasa_ENABLE_EB=ON (CMake)");
 #endif
     }
-    m_geom_handler->buildBoxArray(params.maxGridSize());
 
     m_geom = m_geom_handler->geometry();
     m_ba   = m_geom_handler->boxArray();
@@ -81,8 +87,8 @@ SimulationImpl<LatticeTag, CollisionModel>::SimulationImpl(const InputParser& pa
     // init multifabs
     m_fin.define  (m_ba, m_dm, LatticeTag::Q,  LatticeTag::nGhost);
     m_fout.define  (m_ba, m_dm, LatticeTag::Q,   LatticeTag::nGhost);
-    m_rho.define(m_ba, m_dm, 1,              0);
-    m_vel.define(m_ba, m_dm, AMREX_SPACEDIM, 0);
+    m_rho.define(m_ba, m_dm, 1,              kMacroGhost);
+    m_vel.define(m_ba, m_dm, AMREX_SPACEDIM, kMacroGhost);
 
     // setup boundary conditions
     buildBCManager();
@@ -114,6 +120,13 @@ void SimulationImpl<LatticeTag, CollisionModel>::restartFromCheckpoint(const std
     // that step is complete: resume with the next one.
     m_time = chk_time;
     m_start_step = chk_step + 1;
+
+#ifdef AMREX_USE_EB
+    // as in setInitialConditions: the fused kernel never writes solid cells
+    if (m_geom_handler->hasEB()) {
+        amrex::MultiFab::Copy(m_fout, m_fin, 0, 0, m_fin.nComp(), 0);
+    }
+#endif
 }
 
 template <typename LatticeTag, typename CollisionModel>
@@ -122,6 +135,16 @@ void SimulationImpl<LatticeTag, CollisionModel>::advance()
     BL_PROFILE("SimulationImpl::advance()");
 
     // fused stream then collide
+#ifdef AMREX_USE_EB
+    if (m_geom_handler->hasEB()) {
+        // solid cells are skipped
+        if (m_has_forcing) {
+            pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_geom_handler->EBFactory(), m_omega, m_force_lat);
+        } else {
+            pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_geom_handler->EBFactory(), m_omega);
+        }
+    } else
+#endif
     if (m_has_forcing) {
         pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_omega, m_force_lat);
     } else {
@@ -139,7 +162,7 @@ void SimulationImpl<LatticeTag, CollisionModel>::advance()
 }
 
 template <typename LatticeTag, typename CollisionModel>
-void SimulationImpl<LatticeTag, CollisionModel>::updateMacroscopic(int step)
+void SimulationImpl<LatticeTag, CollisionModel>::updateMacroscopic(int step, bool phys)
 {
     // only compute macro variables if they haven't been filled for
     // this timestep
@@ -154,6 +177,17 @@ void SimulationImpl<LatticeTag, CollisionModel>::updateMacroscopic(int step)
         else {
             computeMacroscopic<LatticeTag>(m_fout, m_rho, m_vel, m_force_lat);
         }
+#ifdef AMREX_USE_EB
+        // embedded solid nodes carry no physical state: rho = u = 0 there
+        if (m_geom_handler->hasEB()) {
+            m_geom_handler->zeroSolid(m_rho);
+            m_geom_handler->zeroSolid(m_vel);
+        }
+#endif
+        fillMacroGhostCells();
+
+        // convert to physical units (ghost cells included)
+        if (phys) {m_units->toPhysical(m_rho, m_vel);}
 
         m_macro_update_step = step;
     }
@@ -170,25 +204,24 @@ void SimulationImpl<LatticeTag, CollisionModel>::writeOutput(int step)
 {
     BL_PROFILE("SimulationImpl::writeOutput()");
 
-    if (m_params.plotInterval() > 0 && step % m_params.plotInterval() == 0) {
+    const bool plot_due   = m_params.plotInterval() > 0 && step % m_params.plotInterval() == 0;
+    const bool insitu_due = m_insitu.due(step);
 
+    if (plot_due || insitu_due) {
+
+        // calc physical rho and vel
         updateMacroscopic(step);
 
-        const std::string fname = plotfileName(m_params.plotfilePrefix(), step);
-        // Plotfiles are written in physical (SI) units; solver state stays lattice.
+        // Plotfiles and in situ output are in physical (SI) units; solver state stays lattice.
         const amrex::Real t_phys = m_units->toPhysicalTime(m_time);
 
-        // copy rho/vel
-        amrex::MultiFab rho_phys(m_rho.boxArray(), m_rho.DistributionMap(), m_rho.nComp(), 0);
-        amrex::MultiFab vel_phys(m_vel.boxArray(), m_vel.DistributionMap(), m_vel.nComp(), 0);
-        amrex::MultiFab::Copy(rho_phys, m_rho, 0, 0, m_rho.nComp(), 0);
-        amrex::MultiFab::Copy(vel_phys, m_vel, 0, 0, m_vel.nComp(), 0);
-
-        // convert units
-        m_units->toPhysical(rho_phys, vel_phys);
-
-        // writeout
-        writeMacroPlotfile(fname, rho_phys, vel_phys, m_geom, t_phys, step);
+        if (plot_due) {
+            const std::string fname = plotfileName(m_params.plotfilePrefix(), step);
+            writeMacroPlotfile(fname, m_rho, m_vel, m_geom, t_phys, step);
+        }
+        if (insitu_due) {
+            m_insitu.execute(m_rho, m_vel, m_geom, t_phys, step);
+        }
     }
 
     if (m_params.checkpointInterval() > 0 && step % m_params.checkpointInterval() == 0) {
@@ -216,6 +249,15 @@ void SimulationImpl<LatticeTag, CollisionModel>::setInitialConditions()
 
     }
 
+#ifdef AMREX_USE_EB
+    // The fused kernel never writes solid cells, so give both buffers the same
+    // finite initial state there. (updateMacroscopic streams over every cell,
+    // so solid-cell populations are not preserved; fluid nodes never read
+    // them except through the links fillEB rewrites every step.)
+    if (m_geom_handler->hasEB()) {
+        amrex::MultiFab::Copy(m_fout, m_fin, 0, 0, m_fin.nComp(), 0);
+    }
+#endif
 }
 
 template <typename LatticeTag, typename CollisionModel>
@@ -226,10 +268,33 @@ void SimulationImpl<LatticeTag, CollisionModel>::fillGhostCells()
     // fill internal bounds/periodic
     m_fin.FillBoundary(m_geom.periodicity());
 
-    // fill physical bounds via BCManager<LatticeTag> (see buildBCManager())
+    // fill physical bounds via LatBCManager<LatticeTag> (see buildBCManager())
     (*m_phys_bc)(m_fin, 0, m_fin.nComp(), m_fin.nGrowVect(), m_time, 0);
 
+    // embedded boundary last, so it has priority over the physical BCs on
+    // ghost cells that are EB-solid; it writes only solid cells and reads
+    // fluid cells (including BC-filled ghosts).
+#ifdef AMREX_USE_EB
+    if (m_geom_handler->hasEB()) { fillEB<LatticeTag>(m_fin, m_geom_handler->EBFactory(), m_geom_handler->qval()); }
+#endif
+
     // sync for profiling
+    amrex::Gpu::streamSynchronize();
+}
+
+template <typename LatticeTag, typename CollisionModel>
+void SimulationImpl<LatticeTag, CollisionModel>::fillMacroGhostCells()
+{
+    BL_PROFILE("SimulationImpl::fillMacroGhostCells()");
+
+    // between boxes / periodic: exact copies of neighbouring valid cells
+    m_rho.FillBoundary(m_geom.periodicity());
+    m_vel.FillBoundary(m_geom.periodicity());
+
+    // outside the domain: macroscopic version of each face's BC (lattice units)
+    (*m_rho_bc)(m_rho, 0, m_rho.nComp(), m_rho.nGrowVect(), m_time, 0);
+    (*m_vel_bc)(m_vel, 0, m_vel.nComp(), m_vel.nGrowVect(), m_time, 0);
+
     amrex::Gpu::streamSynchronize();
 }
 
@@ -249,10 +314,16 @@ void SimulationImpl<LatticeTag, CollisionModel>::buildBCManager()
             Uin[wall_idx][dim]   = m_units->toLatticeVelocity(Uin[wall_idx][dim]);
         }
     }
-    BCManager<LatticeTag> bc_manager{};
+    // The lattice and macroscopic (rho, u) managers share the face types and
+    // per-face rho / U, so they are all set through the common BCManager base.
+    LatBCManager<LatticeTag> lat_manager{};
+    MacroBCManager rho_manager(/*velocity=*/false);
+    MacroBCManager vel_manager(/*velocity=*/true);
+    const std::array<BCManager*, 3> managers{&lat_manager, &rho_manager, &vel_manager};
     for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
         for (int bound : {-1, 1}) {
-            const std::string& name = names[faceIndex(dir, bound)];
+            const int face = faceIndex(dir, bound);
+            const std::string& name = names[face];
             if (name == "Periodic") {
                 AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
                     m_geom.isPeriodic(dir),
@@ -260,42 +331,33 @@ void SimulationImpl<LatticeTag, CollisionModel>::buildBCManager()
                     "face whose Geometry is not periodic in that direction");
                 continue; // no lbmBCtype to set; FillBoundary handles it
             }
-            bc_manager.setFaceBC(dir, bound, parselbmBCtype(name));
-            if (name == "MovingWall") {
-                bc_manager.setFaceDensity(dir, bound, rhoWall);
-                if (bound == -1)
-                    bc_manager.setFaceVel(dir, bound, Uwall[2*dir]);
-                else if (bound == 1)
-                    bc_manager.setFaceVel(dir, bound, Uwall[2*dir+1]);
-            } else if (name == "NoSlip") {
-                bc_manager.setFaceDensity(dir, bound, rhoWall);
-                amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> zero{AMREX_D_DECL(0.,0.,0.)};
-                bc_manager.setFaceVel(dir, bound, zero);
-            } else if (name == "Inflow") {
-                // reuses the reference density as rho_in; see InputParser::Uinflow()
-                bc_manager.setFaceDensity(dir, bound, rhoWall);
-                if (bound == -1)
-                    bc_manager.setFaceVel(dir, bound, Uin[2*dir]);
-                else if (bound == 1)
-                    bc_manager.setFaceVel(dir, bound, Uin[2*dir+1]);
-            } else if (name == "PressureOutlet") {
-                bc_manager.setFaceDensity(dir, bound,
-                    m_units->toLatticeDensity(faceRho[faceIndex(dir, bound)]));
-                amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> zero{AMREX_D_DECL(0.,0.,0.)};
-                bc_manager.setFaceVel(dir, bound, zero);
-            } else if (name == "Outflow") {
-                bc_manager.setFaceDensity(dir, bound, rhoWall);
-                amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> zero{AMREX_D_DECL(0.,0.,0.)};
-                bc_manager.setFaceVel(dir, bound, zero);
+            const lbmBCtype type = parselbmBCtype(name);
+            // Inflow reuses the reference density as rho_in; see InputParser::Uinflow()
+            amrex::Real rho = rhoWall;
+            amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> U{AMREX_D_DECL(0.,0.,0.)};
+            if (type == lbmBCtype::MovingWall)     { U = Uwall[face]; }
+            if (type == lbmBCtype::Inflow ||
+                type == lbmBCtype::InflowParabolic) { U = Uin[face]; }   // InflowParabolic: peak velocity
+            if (type == lbmBCtype::PressureOutlet) { rho = m_units->toLatticeDensity(faceRho[face]); }
+
+            for (BCManager* m : managers) {
+                m->setFaceBC(dir, bound, type);
+                m->setFaceDensity(dir, bound, rho);
+                m->setFaceVel(dir, bound, U);
             }
         }
     }
-    bc_manager.finalize();
+    for (BCManager* m : managers) { m->finalize(); }
 
     amrex::Vector<amrex::BCRec> bcs = makeBCRecVector(names, LatticeTag::Q);
 
-    amrex::GpuBndryFuncFab<BCManager<LatticeTag>> gpu_bndry_func(bc_manager);
+    amrex::GpuBndryFuncFab<LatBCManager<LatticeTag>> gpu_bndry_func(lat_manager);
     m_phys_bc = std::make_unique<PhysBCFunctType>(m_geom, bcs, gpu_bndry_func);
+
+    m_rho_bc = std::make_unique<MacroBCFunctType>(m_geom, makeBCRecVector(names, 1),
+                                                  amrex::GpuBndryFuncFab<MacroBCManager>(rho_manager));
+    m_vel_bc = std::make_unique<MacroBCFunctType>(m_geom, makeBCRecVector(names, AMREX_SPACEDIM),
+                                                  amrex::GpuBndryFuncFab<MacroBCManager>(vel_manager));
 }
 
 // ── Explicit instantiations ─────────────────────────────────────────────────

@@ -1,5 +1,4 @@
-build/
-build?d/
+build*/
 tmp_build_dir/
 .venv/
 .cache/
@@ -18,3 +17,6 @@ tests/regression/*/chk???????/
 tests/regression/*/chk???????.old.*/
 __pycache__
 *.ex
+tests/regression/*/plt[0-9]*
+tests/regression/*/chk[0-9]*
+tests/regression/*/analytic_plt[0-9]*
