@@ -1,0 +1,83 @@
+name: Cylinder2D regression
+
+# Builds the 2-D flow-past-a-cylinder regression test (embedded boundary,
+# cut-cell geometry + Bouzidi walls) and runs its two configurations:
+#   Re = 20  : Schafer & Turek (1996) benchmark 2D-1 (parabolic inflow; C_D, C_L, L_r).
+#   Re = 100 : periodic vortex shedding; Strouhal number, period/amplitude
+#              constancy and drag sanity checks.
+# See tests/regression/cylinder2d/README.md for the setup and tolerance bands.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/regression/cylinder2d/**'
+      - 'external/amrex'
+      - '.github/workflows/cylinder2d-regression.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/regression/cylinder2d/**'
+      - 'external/amrex'
+      - '.github/workflows/cylinder2d-regression.yml'
+  workflow_dispatch:
+
+jobs:
+  cylinder2d:
+    name: Schafer-Turek 2D-1 (Re=20) and vortex shedding (Re=100)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository (with AMReX submodule)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Install ccache
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ccache
+
+      - name: Resolve AMReX submodule commit (cache key)
+        id: amrex
+        run: echo "sha=$(git -C external/amrex rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache ccache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.ccache
+          key: cylinder2d-ccache-${{ runner.os }}-amrex-${{ steps.amrex.outputs.sha }}
+          restore-keys: |
+            cylinder2d-ccache-${{ runner.os }}-amrex-
+
+      - name: Configure ccache
+        run: |
+          echo "/usr/lib/ccache" >> "$GITHUB_PATH"
+          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
+
+      - name: Build test_cylinder2d (2-D, USE_EB=TRUE)
+        working-directory: tests/regression/cylinder2d
+        run: make -j"$(nproc)"
+
+      - name: Schafer-Turek benchmark 2D-1, Re = 20
+        working-directory: tests/regression/cylinder2d
+        # ~1.5 min locally. amr.plot_int/chk_int = 0: no plotfiles or checkpoints are written.
+        run: ./test_cylinder2d.gnu.ex inputs_re20 amr.plot_int=0 amr.chk_int=0 cylinder2d.csv_prefix=re20
+
+      - name: Vortex shedding, Re = 100
+        working-directory: tests/regression/cylinder2d
+        # ~12 min locally (100000 steps, 640 x 256 cells, single thread).
+        run: ./test_cylinder2d.gnu.ex inputs amr.plot_int=0 amr.chk_int=0 cylinder2d.csv_prefix=re100
+
+      - name: Upload probe and drag histories
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: cylinder2d-regression-results
+          path: |
+            tests/regression/cylinder2d/*_history.csv
+            tests/regression/cylinder2d/*_centerline.csv
+          if-no-files-found: ignore

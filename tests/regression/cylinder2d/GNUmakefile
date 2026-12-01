@@ -4,11 +4,11 @@
 
 TOP := ../../..
 
-DIM ?= 2
+DIM = 2
 
 USE_EB = TRUE
 
-EBASE = test_cylinder2d
+EBASE = test_cylinder
 
 CEXE_sources += main.cpp
 

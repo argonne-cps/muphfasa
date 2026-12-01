@@ -7,7 +7,6 @@
 
 grid.ncells        = 640 256
 grid.max_grid_size = 64
-grid.n_ghost       = 1
 
 sim.max_step       = 100000
 sim.stop_time      = -1.0
