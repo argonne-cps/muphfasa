@@ -31,6 +31,10 @@ set(SOLVER_SOURCES_NO_MAIN
 # this per-test with a problem-specific InitData.cpp (e.g. tgv2d's).
 set(DEFAULT_INIT_DATA ${CMAKE_SOURCE_DIR}/src/Simulation/InitData.cpp)
 
+# Default embedded-boundary geometry (a box at the origin); see
+# src/Geometry/EBFunc.cpp. Overridable per test like InitData.cpp.
+set(DEFAULT_EB_FUNC ${CMAKE_SOURCE_DIR}/src/Geometry/EBFunc.cpp)
+
 set(UNIT_TEST_NAMES
     test_lattice
     test_macroscopic
@@ -42,10 +46,11 @@ set(UNIT_TEST_NAMES
     test_restart
     test_insitu
     test_macro_ghosts
+    test_eb_links
 )
 
 foreach(test_name IN LISTS UNIT_TEST_NAMES)
-    add_executable(${test_name} unit/${test_name}.cpp ${SOLVER_SOURCES_NO_MAIN} ${DEFAULT_INIT_DATA})
+    add_executable(${test_name} unit/${test_name}.cpp ${SOLVER_SOURCES_NO_MAIN} ${DEFAULT_INIT_DATA} ${DEFAULT_EB_FUNC})
 
     target_include_directories(${test_name} PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/src/Simulation)
 
@@ -79,6 +84,8 @@ endfunction()
 # init_data (optional): path to an InitData.cpp overriding the default
 # quiescent initData() for this problem (e.g. an analytic initial velocity
 # field). Defaults to DEFAULT_INIT_DATA if omitted.
+# eb_func (optional, after init_data): path to an EBFunc.cpp overriding the
+# default embedded-boundary geometry. Defaults to DEFAULT_EB_FUNC if omitted.
 function(add_regression_analysis_test name)
     if(ARGC GREATER 1)
         set(init_data ${ARGV1})
@@ -86,7 +93,13 @@ function(add_regression_analysis_test name)
         set(init_data ${DEFAULT_INIT_DATA})
     endif()
 
-    add_executable(test_${name} regression/${name}/main.cpp ${SOLVER_SOURCES_NO_MAIN} ${init_data})
+    if(ARGC GREATER 2)
+        set(eb_func ${ARGV2})
+    else()
+        set(eb_func ${DEFAULT_EB_FUNC})
+    endif()
+
+    add_executable(test_${name} regression/${name}/main.cpp ${SOLVER_SOURCES_NO_MAIN} ${init_data} ${eb_func})
 
     target_include_directories(test_${name} PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/src/Simulation)
     target_link_libraries(test_${name} PRIVATE AMReX::amrex_${muphfasa_DIM}d)
@@ -116,6 +129,30 @@ if(muphfasa_DIM EQUAL 2)
     add_regression_analysis_test(lid2d)
 else()
     message(STATUS "Skipping 2D-only regression tests (tgv2d, lid2d) in a ${muphfasa_DIM}D build")
+endif()
+# cylinder2d needs an embedded boundary (muphfasa_ENABLE_EB) and is 2D only. It
+# supplies its own EBFunc.cpp (the cylinder), overriding the default box. Same
+# executable, a cheaper Re = 20 steady-wake configuration (inputs_re20).
+if(muphfasa_ENABLE_EB AND muphfasa_DIM EQUAL 2)
+    add_regression_analysis_test(cylinder2d ${DEFAULT_INIT_DATA}
+        ${CMAKE_CURRENT_SOURCE_DIR}/regression/cylinder2d/EBFunc.cpp)
+    add_test(
+        NAME regression_cylinder2d_re20
+        COMMAND $<TARGET_FILE:test_cylinder2d> inputs_re20
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/regression/cylinder2d
+    )
+else()
+    message(STATUS "Skipping cylinder2d regression test (needs muphfasa_ENABLE_EB and a 2D build)")
+endif()
+# pipe_poiseuille needs an embedded boundary (muphfasa_ENABLE_EB) and runs in
+# 2D and 3D (add_regression_analysis_test picks inputs3d automatically in 3D).
+# It supplies its own EBFunc.cpp: EB channel walls in 2D, a pipe along x in 3D,
+# overriding the default box.
+if(muphfasa_ENABLE_EB)
+    add_regression_analysis_test(pipe_poiseuille ${DEFAULT_INIT_DATA}
+        ${CMAKE_CURRENT_SOURCE_DIR}/regression/pipe_poiseuille/EBFunc.cpp)
+else()
+    message(STATUS "Skipping pipe_poiseuille regression test (needs muphfasa_ENABLE_EB)")
 endif()
 add_regression_analysis_test(poiseuille)
 # Same executable, inflow / PressureOutlet configuration (inputs_inflow in 2D,

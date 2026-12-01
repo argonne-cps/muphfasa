@@ -197,20 +197,20 @@ std::vector<amrex::Real> InputParser::geometryProbHi() const
     return prob_hi;
 }
 
-std::string InputParser::geometryType() const
-{
-    amrex::ParmParse pp("geometry");
-    std::string val = "box";
-    pp.query("type", val);
-    return val;
-}
-
 bool InputParser::useEB() const
 {
     amrex::ParmParse pp("geometry");
     int val = 0;
     pp.query("use_eb", val);
     return val != 0;
+}
+
+std::string InputParser::ebWallModel() const
+{
+    amrex::ParmParse pp("eb");
+    std::string val = "bouzidi";
+    pp.query("wall_model", val);
+    return val;
 }
 
 std::array<std::string, 2 * AMREX_SPACEDIM> InputParser::bcNames() const
@@ -235,6 +235,12 @@ std::array<std::string, 2 * AMREX_SPACEDIM> InputParser::bcNames() const
     for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
         names[2 * dir]     = lo[dir];
         names[2 * dir + 1] = hi[dir];
+
+        // check periodic bounds match
+        if (lo[dir] == "Periodic" || hi[dir] == "Periodic"){
+            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(lo[dir] == hi[dir],
+                "Periodic boundary types need to match at the lo and hi side");
+        }
     }
     return names;
 }

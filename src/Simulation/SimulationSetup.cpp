@@ -13,6 +13,7 @@
 #include "IO/Checkpoint.H"
 #include "IO/Plotfile.H"
 #include "Geometry/GeometryHandler.H"
+#include "LBM/BCTypes/EmbeddedBoundary.H"
 #include "LBM/BoundaryConditions.H"
 #include "LBM/Collision.H"
 #include "LBM/Equilibrium.H"
@@ -64,18 +65,20 @@ SimulationImpl<LatticeTag, CollisionModel>::SimulationImpl(const InputParser& pa
     }
 
     // Setup Geometry of Problem
-    m_geom_handler = std::make_unique<GeometryHandler>(params);
+    m_geom_handler = std::make_unique<GeometryHandler<LatticeTag>>(params);
+    m_geom_handler->buildBoxArray(params.maxGridSize());
+
+    // init EB
     if (params.useEB()) {
 #ifdef AMREX_USE_EB
-        m_geom_handler->initEB(params.geometryType());
-#else
-        amrex::Abort(
-            "inputs: geometry.use_eb=1 but muphfasa was built without EB "
-            "support; rebuild with USE_EB=TRUE (GNUMake) or "
-            "-Dmuphfasa_ENABLE_EB=ON (CMake)");
+    m_geom_handler->initEB();
+#else 
+    amrex::Abort(
+        "inputs: geometry.use_eb=1 but muphfasa was built without EB "
+        "support; rebuild with USE_EB=TRUE (GNUMake) or "
+        "-Dmuphfasa_ENABLE_EB=ON (CMake)");
 #endif
     }
-    m_geom_handler->buildBoxArray(params.maxGridSize());
 
     m_geom = m_geom_handler->geometry();
     m_ba   = m_geom_handler->boxArray();
@@ -117,6 +120,13 @@ void SimulationImpl<LatticeTag, CollisionModel>::restartFromCheckpoint(const std
     // that step is complete: resume with the next one.
     m_time = chk_time;
     m_start_step = chk_step + 1;
+
+#ifdef AMREX_USE_EB
+    // as in setInitialConditions: the fused kernel never writes solid cells
+    if (m_geom_handler->hasEB()) {
+        amrex::MultiFab::Copy(m_fout, m_fin, 0, 0, m_fin.nComp(), 0);
+    }
+#endif
 }
 
 template <typename LatticeTag, typename CollisionModel>
@@ -125,6 +135,16 @@ void SimulationImpl<LatticeTag, CollisionModel>::advance()
     BL_PROFILE("SimulationImpl::advance()");
 
     // fused stream then collide
+#ifdef AMREX_USE_EB
+    if (m_geom_handler->hasEB()) {
+        // solid cells are skipped
+        if (m_has_forcing) {
+            pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_geom_handler->EBFactory(), m_omega, m_force_lat);
+        } else {
+            pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_geom_handler->EBFactory(), m_omega);
+        }
+    } else
+#endif
     if (m_has_forcing) {
         pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_omega, m_force_lat);
     } else {
@@ -157,6 +177,13 @@ void SimulationImpl<LatticeTag, CollisionModel>::updateMacroscopic(int step, boo
         else {
             computeMacroscopic<LatticeTag>(m_fout, m_rho, m_vel, m_force_lat);
         }
+#ifdef AMREX_USE_EB
+        // embedded solid nodes carry no physical state: rho = u = 0 there
+        if (m_geom_handler->hasEB()) {
+            m_geom_handler->zeroSolid(m_rho);
+            m_geom_handler->zeroSolid(m_vel);
+        }
+#endif
         fillMacroGhostCells();
 
         // convert to physical units (ghost cells included)
@@ -222,6 +249,15 @@ void SimulationImpl<LatticeTag, CollisionModel>::setInitialConditions()
 
     }
 
+#ifdef AMREX_USE_EB
+    // The fused kernel never writes solid cells, so give both buffers the same
+    // finite initial state there. (updateMacroscopic streams over every cell,
+    // so solid-cell populations are not preserved; fluid nodes never read
+    // them except through the links fillEB rewrites every step.)
+    if (m_geom_handler->hasEB()) {
+        amrex::MultiFab::Copy(m_fout, m_fin, 0, 0, m_fin.nComp(), 0);
+    }
+#endif
 }
 
 template <typename LatticeTag, typename CollisionModel>
@@ -234,6 +270,13 @@ void SimulationImpl<LatticeTag, CollisionModel>::fillGhostCells()
 
     // fill physical bounds via LatBCManager<LatticeTag> (see buildBCManager())
     (*m_phys_bc)(m_fin, 0, m_fin.nComp(), m_fin.nGrowVect(), m_time, 0);
+
+    // embedded boundary last, so it has priority over the physical BCs on
+    // ghost cells that are EB-solid; it writes only solid cells and reads
+    // fluid cells (including BC-filled ghosts).
+#ifdef AMREX_USE_EB
+    if (m_geom_handler->hasEB()) { fillEB<LatticeTag>(m_fin, m_geom_handler->EBFactory(), m_geom_handler->qval()); }
+#endif
 
     // sync for profiling
     amrex::Gpu::streamSynchronize();
@@ -293,7 +336,8 @@ void SimulationImpl<LatticeTag, CollisionModel>::buildBCManager()
             amrex::Real rho = rhoWall;
             amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> U{AMREX_D_DECL(0.,0.,0.)};
             if (type == lbmBCtype::MovingWall)     { U = Uwall[face]; }
-            if (type == lbmBCtype::Inflow)         { U = Uin[face]; }
+            if (type == lbmBCtype::Inflow ||
+                type == lbmBCtype::InflowParabolic) { U = Uin[face]; }   // InflowParabolic: peak velocity
             if (type == lbmBCtype::PressureOutlet) { rho = m_units->toLatticeDensity(faceRho[face]); }
 
             for (BCManager* m : managers) {

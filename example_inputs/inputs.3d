@@ -27,8 +27,8 @@ geometry.use_eb     = 0
 # ── Boundary conditions ────────────────────────────────────────────────────
 bc.lo_type = Periodic  NoSlip  Periodic
 bc.hi_type = Periodic  NoSlip  Periodic
-# Face types: NoSlip | MovingWall | Inflow | Outflow | PressureOutlet | Periodic.
-# Inflow takes bc.<face>_Uin; PressureOutlet (fixed-density outlet) takes an
+# Face types: NoSlip | MovingWall | Inflow | InflowParabolic | Outflow | PressureOutlet | Periodic.
+# Inflow takes bc.<face>_Uin (InflowParabolic: the peak of a parabolic face profile); PressureOutlet (fixed-density outlet) takes an
 # optional bc.<face>_rho [kg/m^3] (default units.ref_density), e.g.
 #   bc.lo_type = Inflow NoSlip      bc.lox_Uin = 0.4 0.0
 #   bc.hi_type = PressureOutlet NoSlip   bc.hix_rho = 1.0

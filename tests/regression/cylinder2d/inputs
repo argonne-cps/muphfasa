@@ -1,0 +1,47 @@
+# Regression test: 2-D flow past a circular cylinder at Re = 100 (periodic vortex shedding).
+# Embedded boundary (cut-cell geometry + Bouzidi wall treatment), see EBFunc.cpp and README.md.
+#
+# Lengths are physical with the cylinder diameter D = 1; D = 32 cells, blockage D/Ly = 1/8.
+# Inflow (uniform U) at x-lo, PressureOutlet at x-hi, periodic in y.
+# lbm.tau is pinned: u_lat = Re * nu_lat / D_lat = 100 * 0.02 / 32 = 0.0625 (Ma = 0.108).
+
+grid.ncells        = 640 256
+grid.max_grid_size = 64
+grid.n_ghost       = 1
+
+sim.max_step       = 100000
+sim.stop_time      = -1.0
+
+lbm.lattice_type   = D2Q9
+lbm.tau            = 0.56
+
+units.ref_length   = 20.0      # the domain length (UnitConverter takes it to span the cells of the longest direction)
+units.ref_velocity = 1.0
+units.ref_density  = 1.0
+units.Re           = 2000.0      # based on ref_length: Re_D * 20 / D = 100 * 20
+
+bc.lo_type = Inflow         Periodic
+bc.hi_type = PressureOutlet Periodic
+bc.lox_Uin = 1.0 0.0
+
+geometry.use_eb    = 1
+geometry.prob_lo   = 0.0  0.0
+geometry.prob_hi   = 20.0 8.0
+
+# Cylinder: radius D/2, center 6D from the inlet. The 0.01 D offset from the
+# channel midline breaks the mirror symmetry so shedding starts promptly.
+eb.radius          = 0.5
+eb.center          = 6.0 4.01
+
+amr.plot_int       = 10000
+amr.chk_int        = 100001
+amr.plot_file      = plt
+amr.check_file     = chk
+
+# main.cpp
+test.mode          = shedding
+test.probe         = 3.0 0.0      # wake probe: (x, y) offset from the cylinder center, in D
+test.sample_int    = 10
+test.discard       = 0.5          # fraction of the record dropped as transient
+test.st_lo           = 0.17         # measured 0.182 at D = 32 (unbounded: 0.165; blockage 1/8 raises it)
+test.st_hi           = 0.20

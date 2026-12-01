@@ -10,8 +10,11 @@
 #ifndef MUPHFASA_MACRO_KERNELS_H
 #define MUPHFASA_MACRO_KERNELS_H
 
+#include "InflowProfileKernel.H"   // ParabolicProfile
+
 #include <AMReX_Array4.H>
 #include <AMReX_Box.H>
+#include <AMReX_Geometry.H>
 #include <AMReX_IntVect.H>
 #include <AMReX_REAL.H>
 
@@ -74,6 +77,27 @@ void linearExtrap(const amrex::IntVect& iv, const amrex::IntVect& code, const am
             g += amrex::Real(m) * (dest(c0, dcomp + n) - dest(c1, dcomp + n));
         }
         dest(iv, dcomp + n) = g;
+    }
+}
+
+// Parabolic profile prescribed on the boundary face: faceValue with
+// V[n] = Upeak[n] * ParabolicProfile(x), x the face point (ghost cell centre in
+// the tangential directions; the profile ignores the face-normal direction).
+// Upeak holds numcomp values, the peak value of each component.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+void faceParabola(const amrex::IntVect& iv, const amrex::IntVect& code, const amrex::Box& domain,
+                  amrex::GeometryData const& geom,
+                  amrex::Array4<amrex::Real> const& dest, int dcomp, int numcomp,
+                  const amrex::Real* Upeak) noexcept
+{
+    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> x{};
+    for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+        x[d] = geom.ProbLo(d) + (amrex::Real(iv[d]) + amrex::Real(0.5)) * geom.CellSize(d);
+    }
+    const amrex::Real p = ParabolicProfile{}(x, geom, code);
+    for (int n = 0; n < numcomp; ++n) {
+        const amrex::Real V = p * Upeak[n];
+        faceValue(iv, code, domain, dest, dcomp + n, 1, &V);
     }
 }
 

@@ -52,15 +52,15 @@ public:
     amrex::Real refDensity()     const;   // [kg/m^3]
 
     // ── Geometry ─────────────────────────────────────────────────────────
-    std::string geometryType()   const;   // "box" | "sphere" | "stl" | …
     std::vector<amrex::Real> geometryProbLo()   const;   // [m] AMREX_SPACEDIM entries
     std::vector<amrex::Real> geometryProbHi()   const;   // [m] AMREX_SPACEDIM entries
     bool        useEB()          const;
+    std::string ebWallModel()    const;  // "bouzidi" (default) | "halfway"
 
     // ── Boundary conditions ───────────────────────────────────────────────
     // bc.lo_type = <x> [<y> [<z>]], bc.hi_type = <x> [<y> [<z>]], one name
-    // per direction, each "NoSlip" | "MovingWall" | "Inflow" | "Outflow" | "PressureOutlet" |
-    // "Periodic"
+    // per direction, each "NoSlip" | "MovingWall" | "Inflow" | "InflowParabolic" | "Outflow" |
+    // "PressureOutlet" | "Periodic"
     // Returned array order matches muphfasa::faceIndex(dir, bound) in
     // BoundaryConditions.H: [xlo, xhi, ylo, yhi, zlo, zhi].
     std::array<std::string, 2 * AMREX_SPACEDIM> bcNames() const;
@@ -68,7 +68,8 @@ public:
 
     // Per-face inflow velocity (bc.lox_Uin, bc.hix_Uin, ...), same shape as
     // Uwall() but with no restriction on the normal component (inflow
-    // velocity is expected to point into the domain).
+    // velocity is expected to point into the domain). For InflowParabolic
+    // faces it is the peak velocity of the profile.
     amrex::GpuArray<amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>, 2 * AMREX_SPACEDIM> Uinflow() const;
 
     // Per-face density [kg/m^3] for PressureOutlet faces (bc.lox_rho,

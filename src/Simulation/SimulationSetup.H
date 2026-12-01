@@ -9,6 +9,7 @@
 #include "ISimulation.H"
 #include "IO/InSitu.H"
 #include "LBM/BoundaryConditions.H"
+#include "Geometry/GeometryHandler.H"
 
 #include <AMReX_Array.H>
 #include <AMReX_BoxArray.H>
@@ -23,7 +24,6 @@
 namespace muphfasa {
 
 class InputParser;
-class GeometryHandler;
 class UnitConverter;
 
 // LatticeTag fixes the velocity set (D2Q9, D3Q15, D3Q19, or D3Q27), and
@@ -64,6 +64,11 @@ public:
     amrex::Real omega() const noexcept override { return m_omega; }
     const UnitConverter& units() const noexcept override { return *m_units; }
     const amrex::Geometry& geom() const noexcept override { return m_geom; }
+    bool hasEB() const noexcept override { return m_geom_handler->hasEB(); }
+#ifdef AMREX_USE_EB
+    const amrex::EBFArrayBoxFactory& EBFactory() const noexcept override { return m_geom_handler->EBFactory(); }
+    const amrex::MultiCutFab& qval() const noexcept override { return m_geom_handler->qval(); }
+#endif
 
 private:
     // ── Input and unit conversion ─────────────────────────────────────────
@@ -79,7 +84,7 @@ private:
     bool m_has_forcing = false;
 
     // ── AMReX grid objects ────────────────────────────────────────────────
-    std::unique_ptr<GeometryHandler> m_geom_handler;
+    std::unique_ptr<GeometryHandler<LatticeTag>> m_geom_handler;
     amrex::Geometry                  m_geom;
     amrex::BoxArray                  m_ba;
     amrex::DistributionMapping       m_dm;

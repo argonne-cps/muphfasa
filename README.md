@@ -120,6 +120,50 @@ The actions file is read by Ascent at every in situ step, so the pictures can be
 
 > GPU builds are not tested: the field data is handed to Ascent as it is, and with AMReX's default settings it lives in device memory. A warning is printed at the first in situ step if it is not host-accessible; if Ascent cannot use it, run with `amrex.the_arena_is_managed=1`.
 
+## Embedded boundaries
+
+Build with `USE_EB=TRUE` (GNUMake) or `-Dmuphfasa_ENABLE_EB=ON` (CMake), set `geometry.use_eb = 1`, and
+describe the body in an `EBFunc.cpp` placed next to the program's `GNUmakefile` (it shadows the default
+`src/Geometry/EBFunc.cpp`, a box centered at the origin, exactly like `InitData.cpp`):
+
+```cpp
+#include <Geometry/EBFunc.H>
+
+void muphfasa::EBFunc(const EBBuilder& build)
+{
+    // AMReX convention: the implicit function is > 0 in the solid, so `inside=false` makes the sphere a solid body.
+    build(amrex::EB2::SphereIF(0.5, {0.0, 0.0}, /*inside=*/false));
+}
+```
+
+Bodies are stationary and no-slip. A lattice node (cell center) is **solid iff the AMReX volume fraction is <= 0.5**
+(exact for straight cuts, first-order for curved ones). The node types live in an amrex::EBFactory which holds cell flags
+(`EBCellFlagFab`: covered = solid node, singlevalued = fluid or solid node based on volume fraction criterion, 
+regular = interior fluid node) and the wall fractions in a `MultiCutFab`, both owned by `GeometryHandler` (`src/Geometry/GeometryHandler.H`); 
+Inside a cut cell the wall is reconstructed as a plane through the AMReX boundary centroid `bcent` with the 
+boundary normal `bnorm` pointing into the body, and every fluid->solid link `x -> s = x + c_n` gets a wall 
+fraction `q` (distance from the fluid node to the wall over
+the link length). Each link is stored exactly once (`ebFillQ`), in the cell the wall crosses the link in: at the
+fluid node `x` if its own plane puts the wall in `x`'s half (`q < 1/2`), otherwise at the solid cut cell `s`
+(`q >= 1/2`, possibly in the ghost layer of `x`'s box); `q = 1/2` when no plane gives a crossing in the owner's half
+(e.g. grid-aligned walls). `fillEB` picks the formula from the owner's node type.
+
+The wall is treated with **Bouzidi linear interpolation** (second order in the geometry), applied by `fillEB`
+(`src/LBM/BCTypes/EmbeddedBoundary.H`) when filling the solid-node populations from the post-collision values `f*`:
+`q < 1/2`: `f(s, opp n) = 2q f*(x,n) + (1-2q) f*(x-c_n, n)`;
+`q >= 1/2`: `f(s, opp n) = f*(x,n)/(2q) + (1-1/(2q)) f*(x, opp n)`.
+`q = 1/2` is exactly halfway bounce-back. Select the model with `eb.wall_model = bouzidi` (default) or `halfway`
+(same node classification, `q = 1/2` everywhere, for A/B comparison). For `q < 1/2` a link needs the next fluid
+node behind the first one; where it is missing (thin gaps, domain edge) that link falls back to `q = 1/2`, and 
+the number of such links is printed at startup. The collide/stream kernel skips solid nodes. 
+The **EB has priority over the domain BCs**:
+ghost cells are filled in the order `FillBoundary` -> physical BCs -> `fillEB`, so ghost cells outside a
+non-periodic face that lie inside the body are EB-solid and the EB overwrites the BC values there; keep the body
+inside the domain if the BCs should own the domain faces. The force on the body is the Ladd momentum-exchange sum
+over the wall links, `ebMomentumExchange` (`F = sum_links c_n (f*(x,n) + f(s, opp n))`, global sum).
+In the plotfiles, the body is the region where **density and velocity are exactly zero**. 
+See [`tests/regression/cylinder2d/`](tests/regression/cylinder2d/) for a worked example.
+
 ## Tests
 
 ### Unit tests (`tests/unit/`)
@@ -153,6 +197,8 @@ Each case has its own `GNUmakefile` (standalone, no MPI) and a CMake target. See
 - [`tgv2d/`](tests/regression/tgv2d/) — 2-D Taylor-Green vortex decay (2D only)
 - [`lid2d/`](tests/regression/lid2d/) — 2-D lid-driven cavity vs Ghia et al. (2D only)
 - [`uniform_force/`](tests/regression/uniform_force/) — periodic box with uniform Guo forcing
+- [`cylinder2d/`](tests/regression/cylinder2d/) — 2-D flow past a cylinder: Schafer & Turek (1996) benchmark 2D-1 (Re=20, parabolic `InflowParabolic` inlet; `C_D`, `C_L`, `L_r`) and vortex shedding (Re=100); embedded boundary, needs `USE_EB=TRUE` / `muphfasa_ENABLE_EB=ON` (2D only)
+- [`pipe_poiseuille/`](tests/regression/pipe_poiseuille/) — 2-D channel / 3-D circular pipe Poiseuille flow with EB walls; needs `USE_EB=TRUE` / `muphfasa_ENABLE_EB=ON`
 
 GNUMake (from each case directory):
 
