@@ -245,7 +245,6 @@ struct CollideCell<TRT>
         const amrex::Real wp = p.omega_plus;
         const amrex::Real wm = p.omega_minus;
 
-        constexpr amrex::Real half = amrex::Real(0.5);
         amrex::constexpr_for<0, LatticeTag::Q>([&] (auto nn) {
             constexpr int n  = decltype(nn)::value;
             constexpr int nb = LatticeTag::opposite(n);
@@ -270,12 +269,12 @@ struct CollideCell<TRT>
                 if constexpr (Force::kHasTerm) {
                     s_n  = force.template term<LatticeTag>(n,  u, amrex::Real(0.0));
                     s_nb = force.template term<LatticeTag>(nb, u, amrex::Real(0.0));
-                    h_n  += half*s_n;
-                    h_nb  += half*s_nb;
+                    h_n  += amrex::Real(0.5) * s_n;
+                    h_nb += amrex::Real(0.5) * s_nb;
                 }
                 // relax plus/minus
-                const amrex::Real hp = half * (h_n + h_nb);
-                const amrex::Real hm = half * (h_n - h_nb);
+                const amrex::Real hp = amrex::Real(0.5) * (h_n + h_nb);
+                const amrex::Real hm = amrex::Real(0.5) * (h_n - h_nb);
                 fout_arr(i, j, k, n)  = f[n]  + s_n  - wp * hp - wm * hm;
                 fout_arr(i, j, k, nb) = f[nb] + s_nb - wp * hp + wm * hm;
             }
@@ -307,7 +306,6 @@ struct CollideCell<MRT>
     {
         using L = LatticeTag;
         amrex::ignore_unused(force);
-        constexpr amrex::Real half = amrex::Real(0.5);
 
         // f is dead after this (it is a copy of the pulled populations), so h
         // takes its registers
@@ -315,7 +313,7 @@ struct CollideCell<MRT>
         amrex::constexpr_for<0, L::Q>([&] (auto qq) {
             constexpr int q = decltype(qq)::value;
             h[q] = f[q] - computeEquilibriumCell<L>(rho, u, q);
-            if constexpr (Force::kHasTerm) { h[q] += half * force.template term<L>(q, u, amrex::Real(0.0)); }
+            if constexpr (Force::kHasTerm) { h[q] += amrex::Real(0.5) * force.template term<L>(q, u, amrex::Real(0.0)); }
         });
 
         amrex::constexpr_for<0, L::Q>([&] (auto rr) {
@@ -343,7 +341,7 @@ struct CollideCell<MRT>
         amrex::constexpr_for<0, L::Q>([&] (auto qq) {
             constexpr int q = decltype(qq)::value;
             amrex::Real v = h[q] + computeEquilibriumCell<L>(rho, u, q);
-            if constexpr (Force::kHasTerm) { v += half * force.template term<L>(q, u, amrex::Real(0.0)); }
+            if constexpr (Force::kHasTerm) { v += amrex::Real(0.5) * force.template term<L>(q, u, amrex::Real(0.0)); }
             fout_arr(i, j, k, q) = v;
         });
     }
