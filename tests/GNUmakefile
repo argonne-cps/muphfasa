@@ -38,7 +38,6 @@ CEXE_sources += Macroscopic.cpp
 CEXE_sources += Equilibrium.cpp
 CEXE_sources += Streaming.cpp
 CEXE_sources += Collision.cpp
-CEXE_sources += CollisionMRT.cpp
 CEXE_sources += BoundaryConditions.cpp
 CEXE_sources += Units.cpp
 CEXE_sources += GeometryHandler.cpp

@@ -351,7 +351,7 @@ struct CollideCell<MRT>
 // Relaxes the pulled populations f of cell (i,j,k) toward feq(rho, u) with
 // CollisionModel's rates p, including the body-force term for the same u (only
 // if Force::kHasTerm), and writes the post-collision populations to
-// fout(i,j,k,*). pullCollideFusedCell (CollisionKernels.H) passes the
+// fout(i,j,k,*). pullCollideFusedCell (Collision.H) passes the
 // hydrodynamic velocity of f (force.velocity); the iterative initialization
 // (Initialization.cpp) a prescribed one.
 template <typename LatticeTag, typename CollisionModel, typename Force>

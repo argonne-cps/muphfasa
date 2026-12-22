@@ -1,5 +1,5 @@
 // test_collision_models.cpp — BGK / TRT / MRT collision kernels and the
-// rate resolver (Collision.H, CollisionKernels.H, CollisionParams.H, MRTBasis.H).
+// rate resolver (Collision.H, CollisionParams.H, MRTBasis.H).
 // Host-only, single cell, every lattice of the active DIM, random
 // near-equilibrium populations and random body forces. Checks:
 //   - reductions: TRT(omega, omega) = BGK, MRT(all rates omega) = BGK, MRT with
