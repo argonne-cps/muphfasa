@@ -72,7 +72,7 @@ The CMake binary is `build/muphfasa` (or `build2d/muphfasa`).
 
 | GNUMake (`make VAR=...`) | CMake (`-DVAR=...`) | Default | Description |
 |---|---|---|---|
-| `DIM=2\|3` | `muphfasa_DIM=2\|3` | `3` | Dimensionality (also selects the lattice family: `D2Q5` / `D2Q9` for 2D, `D3Q15/19/27` for 3D; pick one with `lbm.lattice_type`). `D2Q5` has no diagonal velocities, so it does not reproduce the Navier-Stokes shear stress (use `D2Q9` for flow); it is meant for scalar advection-diffusion work |
+| `DIM=2\|3` | `muphfasa_DIM=2\|3` | `3` | Dimensionality (also selects the lattice family: `D2Q5` / `D2Q9` for 2D, `D3Q7/15/19/27` for 3D; pick one with `lbm.lattice_type`). `D2Q5` and `D3Q7` have no diagonal velocities, so they do not reproduce the Navier-Stokes shear stress (use `D2Q9` / `D3Q19` for flow); they are meant for small test cases and scalar advection-diffusion work. `D3Q7` uses cs² = 1/4 (w₀ = 1/4, w_face = 1/8); every other lattice uses cs² = 1/3 |
 | `USE_EB=TRUE/FALSE` | `muphfasa_ENABLE_EB=ON/OFF` | `FALSE/OFF` | AMReX embedded-boundary support |
 | `USE_MPI=TRUE/FALSE` | `muphfasa_ENABLE_MPI=ON/OFF` | `TRUE/ON` | MPI parallelism |
 | `USE_OMP=TRUE/FALSE` | `muphfasa_ENABLE_OMP=ON/OFF` | `FALSE/OFF` | OpenMP threading |
@@ -106,7 +106,7 @@ Example inputs are in `example_inputs/` (`inputs.2d`, `inputs.3d`). Key paramete
 | `lbm.mrt.s_e`, `s_eps`, `s_pi`, `s_zeta`, `s_q`, `s_m`, `s_t` | MRT | ω⁺ (even classes: e, ε, π, ζ) / ω⁻ (odd classes: q, m, t) | Relaxation rates of the non-hydrodynamic moment classes (0 < s < 2). `s_pi` exists for D3Q19/D3Q27, `s_m` for D3Q15/19/27, `s_zeta` and `s_t` for D3Q27 only |
 
 - **TRT** relaxes the parts of f that are even and odd under c → −c with ω⁺ = 1/τ and ω⁻.
-- **MRT** relaxes each class of an orthogonal moment basis at its own rate: Lallemand & Luo for D2Q9 (and a reduced 5-moment basis for D2Q5), d'Humières et al. (2002) for D3Q15/D3Q19, and a tensor-product basis for D3Q27. With the default rates MRT is identical to TRT, only slower, so set the `lbm.mrt.s_*` keys to make it differ. Λ = 3/16 wall exactness in MRT needs every odd-class rate equal (`s_q`, `s_m`, and `s_t` on D3Q27).
+- **MRT** relaxes each class of an orthogonal moment basis at its own rate: Lallemand & Luo for D2Q9 (and reduced 5- and 7-moment bases for D2Q5 and D3Q7), d'Humières et al. (2002) for D3Q15/D3Q19, and a tensor-product basis for D3Q27. With the default rates MRT is identical to TRT, only slower, so set the `lbm.mrt.s_*` keys to make it differ. Λ = 3/16 wall exactness in MRT needs every odd-class rate equal (`s_q`, `s_m`, and `s_t` on D3Q27).
 - Body forces (Guo scheme) work with all three models.
 - `util/input_info` prints the resolved rates and checks these keys.
 

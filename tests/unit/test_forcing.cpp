@@ -358,9 +358,11 @@ int main(int argc, char* argv[])
         testFused<D2Q5>("D2Q5", rng);
         testFused<D2Q9>("D2Q9", rng);
 #else
+        testLattice<D3Q7>("D3Q7", rng);
         testLattice<D3Q15>("D3Q15", rng);
         testLattice<D3Q19>("D3Q19", rng);
         testLattice<D3Q27>("D3Q27", rng);
+        testFused<D3Q7>("D3Q7", rng);
         testFused<D3Q15>("D3Q15", rng);
         testFused<D3Q19>("D3Q19", rng);
         testFused<D3Q27>("D3Q27", rng);

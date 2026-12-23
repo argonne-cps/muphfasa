@@ -11,7 +11,7 @@
 //   - Box vs cell consistency and MultiFab tiling correctness
 //
 // Tests run for every lattice of the active DIM (D2Q5/D2Q9 in 2-D,
-// D3Q15/D3Q19/D3Q27 in 3-D) using both hand-crafted f patterns and
+// D3Q7/D3Q15/D3Q19/D3Q27 in 3-D) using both hand-crafted f patterns and
 // equilibrium-generated states.
 
 #include <AMReX.H>
@@ -357,6 +357,7 @@ int main(int argc, char* argv[])
         runForLattice<D2Q5>("D2Q5", rng);
         runForLattice<D2Q9>("D2Q9", rng);
 #else
+        runForLattice<D3Q7>("D3Q7", rng);
         runForLattice<D3Q15>("D3Q15", rng);
         runForLattice<D3Q19>("D3Q19", rng);
         runForLattice<D3Q27>("D3Q27", rng);

@@ -1,5 +1,5 @@
 // LatticeDescriptor.H — Compile-time descriptors for LBM velocity sets.
-// Provides D2Q5, D2Q9, D3Q15, D3Q19, and D3Q27 lattices: discrete velocities,
+// Provides D2Q5, D2Q9, D3Q7, D3Q15, D3Q19, and D3Q27 lattices: discrete velocities,
 // quadrature weights, opposite-direction indices, and the lattice sound speed.
 // All data is accessible from both host and GPU device code via indexed
 // accessors:  LatticeTag::cx(q),  LatticeTag::weights(q),  etc.
@@ -20,7 +20,7 @@ template <int NDIM, int NQ>
 struct LatticeDescriptor
 {
     static_assert(NDIM == AMREX_SPACEDIM,
-                  "Lattice dimension mismatch: D2Q5/D2Q9 require DIM=2; D3Q15/D3Q19/D3Q27 require DIM=3");
+                  "Lattice dimension mismatch: D2Q5/D2Q9 require DIM=2; D3Q7/D3Q15/D3Q19/D3Q27 require DIM=3");
     static_assert(NDIM != AMREX_SPACEDIM,
                   "No LatticeDescriptor specialization for this D,Q in this build");
 };
@@ -141,6 +141,69 @@ struct LatticeDescriptor<2, 9>
 };
 
 #else
+
+// ── D3Q7 ──────────────────────────────────────────────────────────────────
+// Rest + 6 axis-aligned (face) velocities, no edges or corners: the 3-D
+// counterpart of D2Q5, with the same caveats. Its 4th-order moments
+// sum_q w_q c_a^2 c_b^2 (a != b) are 0 and the shear fluxes sum_q c_a c_b f_q
+// vanish identically, so it does not recover the Navier-Stokes stress. Intended
+// for small test cases and advection-diffusion-type work (scalar transport),
+// not for the momentum field.
+// With face velocities only, sum_q w_q c_x^2 = 2 w_face = cs2, so cs2 = 1/3
+// would force w0 = 0. This uses the standard advection-diffusion weights
+// w0 = 1/4, w_face = 1/8, hence cs2 = 1/4 (not 1/3 as on the other lattices;
+// everything downstream reads LatticeTag::cs2, so nu = cs2 (tau - 1/2) = (tau - 1/2)/4).
+//   q:  0   1   2   3   4   5   6
+// (cx): 0   1  -1   0   0   0   0
+// (cy): 0   0   0   1  -1   0   0
+// (cz): 0   0   0   0   0   1  -1
+template <>
+struct LatticeDescriptor<3, 7>
+    : LatticeCVelocity<LatticeDescriptor<3, 7>>
+{
+    static constexpr const char* name = "D3Q7";
+    static constexpr int D = 3;
+    static constexpr int Q = 7;
+    static constexpr amrex::Real cs2    = amrex::Real(1.0) / amrex::Real(4.0);
+    static constexpr amrex::Real cs2inv = amrex::Real(4.0);
+    static constexpr int nGhost = 1;
+
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static constexpr int cx(int q) noexcept {
+        constexpr int d[7] = { 0, 1, -1, 0, 0, 0, 0 };
+        return d[q];
+    }
+
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static constexpr int cy(int q) noexcept {
+        constexpr int d[7] = { 0, 0, 0, 1, -1, 0, 0 };
+        return d[q];
+    }
+
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static constexpr int cz(int q) noexcept {
+        constexpr int d[7] = { 0, 0, 0, 0, 0, 1, -1 };
+        return d[q];
+    }
+
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static constexpr amrex::Real weights(int q) noexcept {
+        constexpr amrex::Real d[7] = {
+            amrex::Real(1.0/4.0),                        // q=0: rest
+            amrex::Real(1.0/8.0),  amrex::Real(1.0/8.0),  // q=1,2: ±x
+            amrex::Real(1.0/8.0),  amrex::Real(1.0/8.0),  // q=3,4: ±y
+            amrex::Real(1.0/8.0),  amrex::Real(1.0/8.0)   // q=5,6: ±z
+        };
+        return d[q];
+    }
+
+    // opposite[q]: index r such that c_r = -c_q  (used in bounce-back BCs)
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static constexpr int opposite(int q) noexcept {
+        constexpr int d[7] = { 0, 2, 1, 4, 3, 6, 5 };
+        return d[q];
+    }
+};
 
 // ── D3Q15 ─────────────────────────────────────────────────────────────────
 // Krueger Table 3.4 — D3Q15 velocity set in explicit form
@@ -356,6 +419,7 @@ struct LatticeDescriptor<3, 27>
 using D2Q5  = LatticeDescriptor<2,  5>;
 using D2Q9  = LatticeDescriptor<2,  9>;
 #else
+using D3Q7  = LatticeDescriptor<3,  7>;
 using D3Q15 = LatticeDescriptor<3, 15>;
 using D3Q19 = LatticeDescriptor<3, 19>;
 using D3Q27 = LatticeDescriptor<3, 27>;

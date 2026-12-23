@@ -540,7 +540,7 @@ void SimulationImpl<LatticeTag, CollisionModel>::buildBCManager()
 
 // ── Explicit instantiations ─────────────────────────────────────────────────
 // Dimension-matched only: a 2D build offers a runtime choice between D2Q5/D2Q9; a 3D
-// build offers a runtime choice among D3Q15/D3Q19/D3Q27 (see SimulationFactory.cpp),
+// build offers a runtime choice among D3Q7/D3Q15/D3Q19/D3Q27 (see SimulationFactory.cpp),
 // each with every collision model (BGK, TRT, MRT; Collision.H).
 #if (AMREX_SPACEDIM == 2)
 template class SimulationImpl<D2Q5, BGK>;
@@ -550,12 +550,15 @@ template class SimulationImpl<D2Q9, TRT>;
 template class SimulationImpl<D2Q5, MRT>;
 template class SimulationImpl<D2Q9, MRT>;
 #else
+template class SimulationImpl<D3Q7, BGK>;
 template class SimulationImpl<D3Q15, BGK>;
 template class SimulationImpl<D3Q19, BGK>;
 template class SimulationImpl<D3Q27, BGK>;
+template class SimulationImpl<D3Q7, TRT>;
 template class SimulationImpl<D3Q15, TRT>;
 template class SimulationImpl<D3Q19, TRT>;
 template class SimulationImpl<D3Q27, TRT>;
+template class SimulationImpl<D3Q7, MRT>;
 template class SimulationImpl<D3Q15, MRT>;
 template class SimulationImpl<D3Q19, MRT>;
 template class SimulationImpl<D3Q27, MRT>;

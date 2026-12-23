@@ -118,10 +118,11 @@ void testIsotropy()
     }
     if (std::abs(sx) > 1e-12 || std::abs(sy) > 1e-12 || std::abs(sz) > 1e-12)
         throw std::runtime_error("first moment !=0 Q=" + std::to_string(LatticeTag::Q));
-    if (std::abs(sxx - 1./3.) > 1e-12 || std::abs(syy - 1./3.) > 1e-12)
-        throw std::runtime_error("second moment diag !=1/3 Q=" + std::to_string(LatticeTag::Q));
-    if constexpr (LatticeTag::D == 3) if (std::abs(szz - 1./3.) > 1e-12)
-        throw std::runtime_error("second moment szz !=1/3 Q=" + std::to_string(LatticeTag::Q));
+    const double cs2 = LatticeTag::cs2;
+    if (std::abs(sxx - cs2) > 1e-12 || std::abs(syy - cs2) > 1e-12)
+        throw std::runtime_error("second moment diag !=cs2 Q=" + std::to_string(LatticeTag::Q));
+    if constexpr (LatticeTag::D == 3) if (std::abs(szz - cs2) > 1e-12)
+        throw std::runtime_error("second moment szz !=cs2 Q=" + std::to_string(LatticeTag::Q));
     if (std::abs(sxy) > 1e-12 || std::abs(sxz) > 1e-12 || std::abs(syz) > 1e-12)
         throw std::runtime_error("second moment off-diag !=0 Q=" + std::to_string(LatticeTag::Q));
     amrex::Print() << "  [PASS] isotropy (1st/2nd moments)  (Q=" << LatticeTag::Q << ")\n";
@@ -130,9 +131,14 @@ void testIsotropy()
 template <typename LatticeTag>
 void testSoundSpeed()
 {
-        if (std::abs(LatticeTag::cs2 - 1./3.) > 1e-12)
-            throw std::runtime_error("cs2 !=1/3");
-        amrex::Print() << "  [PASS] cs2==1/3\n";
+        // cs2 = 1/3 on every lattice except D3Q7 (face velocities only: cs2 = 1/4,
+        // see LatticeDescriptor.H).
+        const double expect = (LatticeTag::D == 3 && LatticeTag::Q == 7) ? 1./4. : 1./3.;
+        if (std::abs(LatticeTag::cs2 - expect) > 1e-12)
+            throw std::runtime_error("cs2 != " + std::to_string(expect));
+        if (std::abs(LatticeTag::cs2 * LatticeTag::cs2inv - 1.) > 1e-12)
+            throw std::runtime_error("cs2 * cs2inv != 1");
+        amrex::Print() << "  [PASS] cs2==" << expect << ", cs2inv==1/cs2\n";
 }
 
 template <typename LatticeTag>
@@ -169,6 +175,7 @@ int main(int argc, char* argv[])
         runAll<muphfasa::D2Q5>("D2Q5");
         runAll<muphfasa::D2Q9>("D2Q9");
 #else
+        runAll<muphfasa::D3Q7>("D3Q7");
         runAll<muphfasa::D3Q15>("D3Q15");
         runAll<muphfasa::D3Q19>("D3Q19");
         runAll<muphfasa::D3Q27>("D3Q27");

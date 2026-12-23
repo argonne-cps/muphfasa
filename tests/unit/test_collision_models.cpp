@@ -344,6 +344,7 @@ int main(int argc, char* argv[])
         testLattice<D2Q5>(rng);
         testLattice<D2Q9>(rng);
 #else
+        testLattice<D3Q7>(rng);
         testLattice<D3Q15>(rng);
         testLattice<D3Q19>(rng);
         testLattice<D3Q27>(rng);

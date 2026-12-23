@@ -170,6 +170,7 @@ void GeometryHandler<LatticeTag>::fillQ()
 template class GeometryHandler<D2Q5>;
 template class GeometryHandler<D2Q9>;
 #else
+template class GeometryHandler<D3Q7>;
 template class GeometryHandler<D3Q15>;
 template class GeometryHandler<D3Q19>;
 template class GeometryHandler<D3Q27>;

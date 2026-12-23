@@ -12,7 +12,7 @@
 //   - MultiFab path:  computeEquilibriumMF agrees with per-cell kernel
 //
 // Tests are run for every lattice of the active DIM (D2Q5/D2Q9 in 2-D,
-// D3Q15/D3Q19/D3Q27 in 3-D) over a grid of (rho,u) pairs.
+// D3Q7/D3Q15/D3Q19/D3Q27 in 3-D) over a grid of (rho,u) pairs.
 
 #include <AMReX.H>
 #include <AMReX_Box.H>
@@ -483,6 +483,7 @@ int main(int argc, char* argv[])
         runForLattice<D2Q5>("D2Q5");
         runForLattice<D2Q9>("D2Q9");
 #else
+        runForLattice<D3Q7>("D3Q7");
         runForLattice<D3Q15>("D3Q15");
         runForLattice<D3Q19>("D3Q19");
         runForLattice<D3Q27>("D3Q27");

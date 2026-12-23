@@ -72,6 +72,7 @@ inline unsigned mrtClassMask(const std::string& lattice)
     if (lattice == "D2Q5")  { return mrt::classMask<D2Q5>(); }
     if (lattice == "D2Q9")  { return mrt::classMask<D2Q9>(); }
 #else
+    if (lattice == "D3Q7") { return mrt::classMask<D3Q7>(); }
     if (lattice == "D3Q15") { return mrt::classMask<D3Q15>(); }
     if (lattice == "D3Q19") { return mrt::classMask<D3Q19>(); }
     if (lattice == "D3Q27") { return mrt::classMask<D3Q27>(); }

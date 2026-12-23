@@ -690,7 +690,8 @@ static void testSourceCell3D()
         }
     }
 
-    // D3Q19 has no body-diagonal — the (-1,-1,-1) corner needs zero populations.
+    // D3Q19 (no body diagonal) and D3Q7 (no diagonals at all) — the (-1,-1,-1)
+    // corner needs zero populations.
     {
         amrex::IntVect corner{AMREX_D_DECL(-1, -1, -1)};
         int needed = 0;
@@ -699,9 +700,10 @@ static void testSourceCell3D()
                 ++needed;
             }
         }
-        if constexpr (std::is_same_v<LatticeTag, muphfasa::D3Q19>) {
+        if constexpr (std::is_same_v<LatticeTag, muphfasa::D3Q19> ||
+                      std::is_same_v<LatticeTag, muphfasa::D3Q7>) {
             if (needed != 0) {
-                throw std::runtime_error("D3Q19 corner should need 0 populations");
+                throw std::runtime_error(std::string(LatticeTag::name) + " corner should need 0 populations");
             }
         }
         amrex::Print() << "      [PASS] (corner needed=" << needed << ")\n";
@@ -1248,6 +1250,7 @@ int main(int argc, char* argv[])
         runForLattice<muphfasa::D2Q5>("D2Q5");
         runForLattice<muphfasa::D2Q9>("D2Q9");
 #else
+        runForLattice<muphfasa::D3Q7>("D3Q7");
         runForLattice<muphfasa::D3Q15>("D3Q15");
         runForLattice<muphfasa::D3Q19>("D3Q19");
         runForLattice<muphfasa::D3Q27>("D3Q27");

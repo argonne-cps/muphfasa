@@ -16,6 +16,7 @@
 // build dimension (LatticeDescriptor.H defines only those):
 //   D2Q5  : rho, j, e and one shear row (no cx*cy moment on D2Q5)
 //   D2Q9  : Lallemand & Luo, PRE 61, 6546 (2000)
+//   D3Q7  : rho, j, e and the two diagonal shear rows (no cx*cy etc. on D3Q7)
 //   D3Q15 : d'Humieres et al., Phil. Trans. R. Soc. A 360, 437 (2002)
 //   D3Q19 : d'Humieres et al. (2002)
 //   D3Q27 : tensor-product basis {1, c, 3c^2-2}^3, regrouped into isotropic
@@ -127,6 +128,42 @@ struct MRTBasis<D2Q9>
 };
 
 #else
+// ── D3Q7 ──────────────────────────────────────────────────────────────────
+//  k : 0    1   2   3   4       5         6
+//      rho  jx  jy  jz  e       3pxx      pww
+//      1    cx  cy  cz  7c2-6   3cx2-c2   cy2-cz2
+// D3Q7 has no cx*cy, cy*cz, cx*cz moments, so only the two diagonal shear rows
+// (see LatticeDescriptor.H: the lattice is meant for advection-diffusion, not
+// the Navier-Stokes stress).
+template <>
+struct MRTBasis<D3Q7>
+{
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static constexpr int poly(int k, int x, int y, int z) noexcept {
+        const int c2 = x * x + y * y + z * z;
+        switch (k) {
+            case 0: return 1;
+            case 1: return x;
+            case 2: return y;
+            case 3: return z;
+            case 4: return 7 * c2 - 6;
+            case 5: return 3 * x * x - c2;
+            case 6: return y * y - z * z;
+            default: return 0;
+        }
+    }
+
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static constexpr MomentClass kind(int k) noexcept {
+        constexpr MomentClass d[7] = {
+            MomentClass::Conserved,
+            MomentClass::Conserved, MomentClass::Conserved, MomentClass::Conserved,
+            MomentClass::Bulk, MomentClass::Shear, MomentClass::Shear
+        };
+        return d[k];
+    }
+};
+
 // ── D3Q15 ─────────────────────────────────────────────────────────────────
 //  0 rho: 1            1 e: c2-2          2 eps: (15c4-55c2+32)/2
 //  3,5,7 j: cx,cy,cz   4,6,8 q: (5c2-13)c/2
@@ -348,7 +385,7 @@ constexpr int classCount(MomentClass c) noexcept
 // Compile-time self-check of a basis: rows pairwise orthogonal and non-zero,
 // every row purely even or odd under q -> opposite(q) with the parity its class
 // implies, conserved rows exactly rho = 1 and j = (cx, cy, cz), one bulk row
-// and D(D+1)/2 - 1 shear rows.
+// and D(D+1)/2 - 1 shear rows (D - 1 on the lattices without diagonals).
 template <typename LatticeTag>
 constexpr bool basisIsValid() noexcept
 {
@@ -382,8 +419,9 @@ constexpr bool basisIsValid() noexcept
             if (!(is_rho || is_jx || is_jy || is_jz)) { return false; }
         }
     }
-    // D2Q5 lacks the cx*cy moment, so it has a single shear row.
-    const int n_shear = (L::Q == 5) ? 1 : L::D * (L::D + 1) / 2 - 1;
+    // Lattices without diagonals (D2Q5, D3Q7: Q = 2D + 1) lack the off-diagonal
+    // c_a*c_b moments, so they only have the D - 1 diagonal shear rows.
+    const int n_shear = (L::Q == 2 * L::D + 1) ? L::D - 1 : L::D * (L::D + 1) / 2 - 1;
     return classCount<L>(MomentClass::Conserved) == 1 + L::D &&
            classCount<L>(MomentClass::Bulk) == 1 &&
            classCount<L>(MomentClass::Shear) == n_shear;

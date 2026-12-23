@@ -9,7 +9,7 @@ sim.max_step       = 5000
 sim.stop_time      = -1.0
 
 # ── LBM ────────────────────────────────────────────────────────────────────
-lbm.lattice_type   = D3Q19      # D3Q15 | D3Q19 | D3Q27
+lbm.lattice_type   = D3Q19      # D3Q7 | D3Q15 | D3Q19 | D3Q27
 lbm.tau            = 0.65      # or lbm.u_lat / lbm.mach (set only one of the three); nu = cs2 (tau - 1/2)
 #lbm.collision_model = BGK      # BGK | TRT | MRT
 #lbm.magic_param     = 0.25     # TRT/MRT: (tau+ - 1/2)(tau- - 1/2); 0.1875 = exact bounce-back walls

@@ -33,7 +33,7 @@ public:
     amrex::Real stopTime()     const;  // physical end time (optional)
 
     // ── LBM parameters ───────────────────────────────────────────────────
-    std::string latticeType()    const;  // "D2Q5" | "D2Q9" | "D3Q15" | "D3Q19" | "D3Q27"
+    std::string latticeType()    const;  // "D2Q5" | "D2Q9" | "D3Q7" | "D3Q15" | "D3Q19" | "D3Q27"
     std::string collisionModel() const;  // "BGK" | "TRT" | "MRT"
 
     // tau (relaxation time), u_lat (dimensionless lattice reference velocity)

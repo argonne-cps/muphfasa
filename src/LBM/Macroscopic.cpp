@@ -158,12 +158,15 @@ template void computeVelocityCell<D2Q9>(amrex::Array4<const amrex::Real> const&,
 template void computeVelocityCell<D2Q5>(amrex::GpuArray<amrex::Real, D2Q5::Q> const&, const amrex::Real, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>&);
 template void computeVelocityCell<D2Q9>(amrex::GpuArray<amrex::Real, D2Q9::Q> const&, const amrex::Real, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>&);
 #else
+template void computeVelocityCell<D3Q7>(amrex::Array4<const amrex::Real> const&, const amrex::Real, amrex::Array4<amrex::Real> const&, int, int, int);
 template void computeVelocityCell<D3Q15>(amrex::Array4<const amrex::Real> const&, const amrex::Real, amrex::Array4<amrex::Real> const&, int, int, int);
 template void computeVelocityCell<D3Q19>(amrex::Array4<const amrex::Real> const&, const amrex::Real, amrex::Array4<amrex::Real> const&, int, int, int);
 template void computeVelocityCell<D3Q27>(amrex::Array4<const amrex::Real> const&, const amrex::Real, amrex::Array4<amrex::Real> const&, int, int, int);
+template void computeVelocityCell<D3Q7>(amrex::Array4<const amrex::Real> const&, const amrex::Real, amrex::Array4<amrex::Real> const&, int, int, int, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);
 template void computeVelocityCell<D3Q15>(amrex::Array4<const amrex::Real> const&, const amrex::Real, amrex::Array4<amrex::Real> const&, int, int, int, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);
 template void computeVelocityCell<D3Q19>(amrex::Array4<const amrex::Real> const&, const amrex::Real, amrex::Array4<amrex::Real> const&, int, int, int, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);
 template void computeVelocityCell<D3Q27>(amrex::Array4<const amrex::Real> const&, const amrex::Real, amrex::Array4<amrex::Real> const&, int, int, int, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);
+template void computeVelocityCell<D3Q7>(amrex::GpuArray<amrex::Real, D3Q7::Q> const&, const amrex::Real, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>&);
 template void computeVelocityCell<D3Q15>(amrex::GpuArray<amrex::Real, D3Q15::Q> const&, const amrex::Real, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>&);
 template void computeVelocityCell<D3Q19>(amrex::GpuArray<amrex::Real, D3Q19::Q> const&, const amrex::Real, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>&);
 template void computeVelocityCell<D3Q27>(amrex::GpuArray<amrex::Real, D3Q27::Q> const&, const amrex::Real, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>&);
@@ -173,6 +176,7 @@ template void computeVelocityCell<D3Q27>(amrex::GpuArray<amrex::Real, D3Q27::Q> 
 template void computeDensity<D2Q5>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
 template void computeDensity<D2Q9>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
 #else
+template void computeDensity<D3Q7>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
 template void computeDensity<D3Q15>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
 template void computeDensity<D3Q19>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
 template void computeDensity<D3Q27>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
@@ -184,9 +188,11 @@ template void computeVelocity<D2Q9>(const amrex::Box&, amrex::Array4<const amrex
 template void computeVelocity<D2Q5>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);
 template void computeVelocity<D2Q9>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);
 #else
+template void computeVelocity<D3Q7>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
 template void computeVelocity<D3Q15>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
 template void computeVelocity<D3Q19>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
 template void computeVelocity<D3Q27>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
+template void computeVelocity<D3Q7>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);
 template void computeVelocity<D3Q15>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);
 template void computeVelocity<D3Q19>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);
 template void computeVelocity<D3Q27>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);
@@ -198,9 +204,11 @@ template void computeMacroscopic<D2Q9>(const amrex::MultiFab&, amrex::MultiFab&,
 template void computeMacroscopic<D2Q5>(const amrex::MultiFab&, amrex::MultiFab&, amrex::MultiFab&, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);
 template void computeMacroscopic<D2Q9>(const amrex::MultiFab&, amrex::MultiFab&, amrex::MultiFab&, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);
 #else
+template void computeMacroscopic<D3Q7>(const amrex::MultiFab&, amrex::MultiFab&, amrex::MultiFab&);
 template void computeMacroscopic<D3Q15>(const amrex::MultiFab&, amrex::MultiFab&, amrex::MultiFab&);
 template void computeMacroscopic<D3Q19>(const amrex::MultiFab&, amrex::MultiFab&, amrex::MultiFab&);
 template void computeMacroscopic<D3Q27>(const amrex::MultiFab&, amrex::MultiFab&, amrex::MultiFab&);
+template void computeMacroscopic<D3Q7>(const amrex::MultiFab&, amrex::MultiFab&, amrex::MultiFab&, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);
 template void computeMacroscopic<D3Q15>(const amrex::MultiFab&, amrex::MultiFab&, amrex::MultiFab&, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);
 template void computeMacroscopic<D3Q19>(const amrex::MultiFab&, amrex::MultiFab&, amrex::MultiFab&, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);
 template void computeMacroscopic<D3Q27>(const amrex::MultiFab&, amrex::MultiFab&, amrex::MultiFab&, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&);

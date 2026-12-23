@@ -47,6 +47,9 @@ std::unique_ptr<ISimulation> makeSimulation(const InputParser& params)
     amrex::Abort("Unknown or unsupported lbm.lattice_type '" + lattice +
                  "' for a 2D build (expected D2Q5 | D2Q9).");
 #else
+    if (lattice == "D3Q7") {
+        return makeSimulationForLattice<D3Q7>(params);
+    }
     if (lattice == "D3Q15") {
         return makeSimulationForLattice<D3Q15>(params);
     }
@@ -57,7 +60,7 @@ std::unique_ptr<ISimulation> makeSimulation(const InputParser& params)
         return makeSimulationForLattice<D3Q27>(params);
     }
     amrex::Abort("Unknown or unsupported lbm.lattice_type '" + lattice +
-                 "' for a 3D build (expected D3Q15 | D3Q19 | D3Q27).");
+                 "' for a 3D build (expected D3Q7 | D3Q15 | D3Q19 | D3Q27).");
 #endif
     return nullptr; // unreachable: amrex::Abort does not return
 }

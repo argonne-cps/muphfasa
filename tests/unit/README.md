@@ -27,7 +27,7 @@ cmake -S . -B build2d -Dmuphfasa_DIM=2 -Dmuphfasa_BUILD_TESTS=ON
 cmake --build build2d -j$(nproc)
 ctest --test-dir build2d --output-on-failure -R "^test_"
 
-# 3-D unit tests (covers D3Q15/D3Q19/D3Q27)
+# 3-D unit tests (covers D3Q7/D3Q15/D3Q19/D3Q27)
 cmake -S . -B build -Dmuphfasa_DIM=3 -Dmuphfasa_BUILD_TESTS=ON
 cmake --build build -j$(nproc)
 ctest --test-dir build --output-on-failure -R "^test_"

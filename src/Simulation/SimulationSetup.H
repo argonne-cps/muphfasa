@@ -29,7 +29,7 @@ namespace muphfasa {
 class InputParser;
 class UnitConverter;
 
-// LatticeTag fixes the velocity set (D2Q5, D2Q9, D3Q15, D3Q19, or D3Q27), and
+// LatticeTag fixes the velocity set (D2Q5, D2Q9, D3Q7, D3Q15, D3Q19, or D3Q27), and
 // CollisionModel fixes the collision operator (BGK, TRT, MRT), both at
 // compile time -- this is what lets the LBM kernels use compile-time-known
 // component counts and constexpr lattice data on the GPU. The *runtime*
