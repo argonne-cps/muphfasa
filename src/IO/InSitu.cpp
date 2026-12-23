@@ -86,9 +86,8 @@ void InSitu::execute(const amrex::MultiFab& rho,
     if (!m_impl->memory_checked) {
         m_impl->memory_checked = true;
         if (!rho.arena()->isHostAccessible()) {
-            amrex::Print() << "InSitu: WARNING: field data lives in device-only memory. Ascent has to be\n"
-                              "        able to read it; if it fails or renders garbage, run with\n"
-                              "        amrex.the_arena_is_managed=1.\n";
+            amrex::Print() << "InSitu: field data lives in device-only memory; staging a\n"
+                              "        host-pinned copy for Ascent.\n";
         }
     }
 
@@ -110,7 +109,10 @@ void InSitu::execute(const amrex::MultiFab& rho,
 
     // Pack density and velocity into the single MultiFab the Blueprint converter takes.
     const amrex::IntVect ng = rho.nGrowVect();
-    amrex::MultiFab mf(rho.boxArray(), rho.DistributionMap(), AMREX_SPACEDIM + 1, ng);
+    // Ascent's filters (and Viskores) may not be able to read device-only
+    // memory on GPU builds. Stage the published fields in host-pinned memory.
+    amrex::MultiFab mf(rho.boxArray(), rho.DistributionMap(), AMREX_SPACEDIM + 1, ng,
+                       amrex::MFInfo().SetArena(amrex::The_Pinned_Arena()));
     amrex::MultiFab::Copy(mf, rho, 0, 0, 1, ng);
     amrex::MultiFab::Copy(mf, vel, 0, 1, AMREX_SPACEDIM, ng);
 
@@ -146,9 +148,8 @@ void InSitu::execute(const amrex::MultiFab&             rho,
     if (!m_impl->memory_checked) {
         m_impl->memory_checked = true;
         if (!rho.arena()->isHostAccessible()) {
-            amrex::Print() << "InSitu: WARNING: field data lives in device-only memory. Ascent has to be\n"
-                              "        able to read it; if it fails or renders garbage, run with\n"
-                              "        amrex.the_arena_is_managed=1.\n";
+            amrex::Print() << "InSitu: field data lives in device-only memory; staging a\n"
+                              "        host-pinned copy for Ascent.\n";
         }
     }
 
@@ -172,7 +173,9 @@ void InSitu::execute(const amrex::MultiFab&             rho,
     // SingleLevelToBlueprint, so volfrac is just another field — Ascent
     // actions threshold on it (volfrac > 0.5) to hide solid/cut cells.
     const amrex::IntVect ng = rho.nGrowVect();
-    amrex::MultiFab mf(rho.boxArray(), rho.DistributionMap(), AMREX_SPACEDIM + 2, ng);
+    // Stage in host-pinned memory so Ascent/Viskores can read GPU-run fields.
+    amrex::MultiFab mf(rho.boxArray(), rho.DistributionMap(), AMREX_SPACEDIM + 2, ng,
+                       amrex::MFInfo().SetArena(amrex::The_Pinned_Arena()));
     amrex::MultiFab::Copy(mf, rho, 0, 0, 1, ng);
     amrex::MultiFab::Copy(mf, vel, 0, 1, AMREX_SPACEDIM, ng);
     amrex::MultiFab::Copy(mf, eb_factory.getVolFrac(), 0, AMREX_SPACEDIM + 1, 1, ng);
