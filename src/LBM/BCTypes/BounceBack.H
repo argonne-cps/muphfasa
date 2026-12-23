@@ -41,7 +41,7 @@ struct BounceBack
                        amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> U
                        ) noexcept
     {
-        for (int n = 0; n < LatticeTag::Q; ++n) {
+        for (int n = 1; n < LatticeTag::Q; ++n) {
             amrex::IntVect c = LatticeTag::c(n);
 
             const amrex::IntVect src = iv + c;

@@ -443,11 +443,11 @@ void SimulationImpl<LatticeTag, CollisionModel>::fillGhostCells()
 {
     BL_PROFILE("SimulationImpl::fillGhostCells()");
 
-    // fill internal bounds/periodic
-    m_fin.FillBoundary(m_geom.periodicity());
+    // fill internal bounds/periodic skip rest population 
+    m_fin.FillBoundary(1, LatticeTag::Q-1, m_geom.periodicity());
 
     // fill physical bounds via LatBCManager<LatticeTag> (see buildBCManager())
-    (*m_phys_bc)(m_fin, 0, m_fin.nComp(), m_fin.nGrowVect(), m_time, 0);
+    (*m_phys_bc)(m_fin, 1, m_fin.nComp()-1, m_fin.nGrowVect(), m_time, 0);
 
     // embedded boundary last, so it has priority over the physical BCs on
     // ghost cells that are EB-solid; it writes only solid cells and reads
